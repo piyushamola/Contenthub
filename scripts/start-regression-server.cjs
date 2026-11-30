@@ -8,6 +8,7 @@ const crypto = require('node:crypto');
 const https = require('node:https');
 const { once } = require('node:events');
 const { spawn } = require('node:child_process');
+const { paidCelebrationExpiresAt } = require('../src/api/happy-birthday/utils/celebration-expiry');
 
 function argumentsFrom(argv) {
   const allowed = new Set(['port', 'frontend-origin', 'ready-file', 'payments', 'tls-key', 'tls-cert']);
@@ -58,7 +59,7 @@ async function prepareApplication(root, applicationRoot) {
     timedOut = true;
     child.kill('SIGTERM');
     forceTimer = setTimeout(() => child.kill('SIGKILL'), 5_000);
-  }, 90_000);
+  }, 180_000);
   try {
     const [code, signal] = await once(child, 'exit');
     if (timedOut || signal || code !== 0) throw new Error('Disposable admin build failed' + (timedOut ? ' (startup timeout)' : ''));
@@ -316,9 +317,27 @@ async function main() {
       ctx.body = { recordCount: rows.length, ids: rows.map(row => row.id) };
       return;
     }
-    const celebrationMatch = route.match(/^\/celebrations\/([^/]+)(\/(?:expire|schedule))?$/);
+    const celebrationMatch = route.match(/^\/celebrations\/([^/]+)(\/(?:expire|schedule|legacy-standard-video))?$/);
     if (celebrationMatch) {
       const slug = decodeURIComponent(celebrationMatch[1]);
+      if (ctx.method === 'POST' && celebrationMatch[2] === '/legacy-standard-video') {
+        if (mode !== 'mock') { ctx.status = 409; ctx.body = { error: 'Legacy fixtures require mock mode' }; return; }
+        const celebration = await app.db.query(UID).findOne({
+          where: { customroute: slug, journeyType: 'standard', publishedAt: { $notNull: true } },
+        });
+        if (!celebration) { ctx.status = 404; ctx.body = { error: 'Standard celebration not found' }; return; }
+        const premiumPurchasedAt = new Date().toISOString();
+        // Represent an entitlement granted before Standard checkout retired.
+        await app.db.query(UID).updateMany({
+          where: { documentId: celebration.documentId },
+          data: {
+            premiumUnlocked: true, premiumPurchasedAt,
+            expiresAt: paidCelebrationExpiresAt(celebration, premiumPurchasedAt),
+          },
+        });
+        ctx.body = { unlocked: true };
+        return;
+      }
       if (ctx.method === 'POST' && celebrationMatch[2] === '/schedule') {
         const triggerMs = typeof body.triggerAt === 'string' ? Date.parse(body.triggerAt) : NaN;
         if (!Number.isFinite(triggerMs)) {

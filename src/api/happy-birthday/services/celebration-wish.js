@@ -117,7 +117,7 @@ module.exports = ({ strapi }) => ({
   async addWish(slug, input, { storyOnly = false } = {}) {
     const route = typeof slug === 'string' ? slug.trim().toLowerCase() : '';
     if (!/^[a-z0-9][a-z0-9-]{2,79}$/.test(route)) fail('Celebration not available', 404);
-    if (route === 'elena') fail('Wishes are disabled for this demo', 403);
+    if (route === 'elena' || route === 'matt') fail('Wishes are disabled for this demo', 403);
     const name = typeof input?.name === 'string' ? input.name.trim() : '';
     const reaction = typeof input?.reaction === 'string' ? input.reaction.trim().slice(0, 60) : '';
     const rawMessage = typeof input?.message === 'string' ? input.message.trim() : '';

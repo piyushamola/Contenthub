@@ -1,6 +1,7 @@
 'use strict';
 
 const { errors } = require('@strapi/utils');
+const { attributes } = require('./schema.json');
 
 const SUPPORTED_CURRENCIES = new Set([
   'INR',
@@ -15,7 +16,7 @@ const SUPPORTED_CURRENCIES = new Set([
 ]);
 
 const CURRENT_FIELDS = ['standardPrice', 'storyPrice'];
-const ORIGINAL_FIELDS = ['standardOriginalPrice', 'storyOriginalPrice'];
+const ORIGINAL_FIELDS = ['standardOriginalPrice', 'storyOriginalPrice', 'fireflyOriginalPrice'];
 
 function usesMinorUnits(value) {
   if (!['number', 'string'].includes(typeof value) || value === '') return false;
@@ -49,6 +50,14 @@ function validateCurrencyPricing(event) {
         `${field} must be a positive amount with at most two decimal places`,
       );
     }
+  }
+
+  const firefly = data.fireflyPrice;
+  if (firefly != null && firefly !== '' &&
+      (!usesMinorUnits(firefly) || Number(firefly) > attributes.fireflyPrice.max)) {
+    throw new errors.ValidationError(
+      `fireflyPrice must be a positive amount up to ${attributes.fireflyPrice.max} with at most two decimal places`,
+    );
   }
 
   for (const field of ORIGINAL_FIELDS) {

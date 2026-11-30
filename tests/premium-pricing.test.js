@@ -51,9 +51,30 @@ test('Strapi prices are converted from editable rupees and dollars to payment un
   await assert.rejects(pricing.currentPrices(), /at most two decimal places/);
 });
 
+test('Firefly Garden uses its own CMS prices and supports existing pricing rows', async () => {
+  let settings = null;
+  const pricing = pricingFactory({ strapi: {
+    contentType: fakeContentType,
+    db: { query: () => ({ findOne: async () => settings }) },
+  } });
+  const defaults = { INR: 9900, USD: 500, originalINR: null, originalUSD: null };
+  assert.deepEqual(await pricing.fireflySettings(), defaults);
+  settings = { storyIndiaPriceRupees: 36, storyOtherCountriesPriceUsd: 7, fireflyGardenIndiaPriceRupees: null };
+  assert.deepEqual(await pricing.fireflySettings(), defaults);
+  settings.fireflyGardenIndiaPriceRupees = '104.25';
+  settings.fireflyGardenOtherCountriesPriceUsd = '7.49';
+  assert.deepEqual(await pricing.fireflySettings(), { ...defaults, INR: 10425, USD: 749 });
+  assert.deepEqual(await pricing.storySettings(), { ...defaults, INR: 3600, USD: 700 });
+  for (const invalid of [0, '7.491', 21474836.48]) {
+    settings.fireflyGardenOtherCountriesPriceUsd = invalid;
+    assert.equal(await pricing.fireflySettings(), null);
+  }
+});
+
 for (const product of [
   { label: 'Standard Premium', method: 'currentPrices', current: ['indiaPriceRupees', 'otherCountriesPriceUsd'], original: ['indiaOriginalPriceRupees', 'otherCountriesOriginalPriceUsd'] },
   { label: 'Birthday Story', method: 'storySettings', current: ['storyIndiaPriceRupees', 'storyOtherCountriesPriceUsd'], original: ['storyIndiaOriginalPriceRupees', 'storyOtherCountriesOriginalPriceUsd'] },
+  { label: 'Firefly Garden', method: 'fireflySettings', current: ['fireflyGardenIndiaPriceRupees', 'fireflyGardenOtherCountriesPriceUsd'], original: ['fireflyGardenIndiaOriginalPriceRupees', 'fireflyGardenOtherCountriesOriginalPriceUsd'] },
 ]) {
   test(`${product.label} originals are optional, validated display amounts for each currency`, async (t) => {
     const settings = { [product.current[0]]: '18', [product.current[1]]: '5.50' };
@@ -84,11 +105,12 @@ for (const product of [
     }
     settings[product.original[0]] = '50';
     settings[product.current[0]] = '18.001';
-    await assert.rejects(pricing[product.method](), /at most two decimal places/, 'A valid original cannot rescue an invalid charged price');
+    if (product.method === 'fireflySettings') assert.equal(await pricing.fireflySettings(), null);
+    else await assert.rejects(pricing[product.method](), /at most two decimal places/, 'A valid original cannot rescue an invalid charged price');
   });
 }
 
-test('new Razorpay orders use the saved price and existing orders retain theirs', async () => {
+test('retired Standard Premium preserves recorded checkout prices and regional quote compatibility', async () => {
   const previousKeyId = process.env.RAZORPAY_KEY_ID;
   const previousKeySecret = process.env.RAZORPAY_KEY_SECRET;
   process.env.RAZORPAY_KEY_ID = 'test_key';
@@ -97,7 +119,6 @@ test('new Razorpay orders use the saved price and existing orders retain theirs'
   try {
     let settings = { indiaPriceRupees: '18', otherCountriesPriceUsd: '5', indiaOriginalPriceRupees: '99', otherCountriesOriginalPriceUsd: '12' };
     const purchases = new Map();
-    const providerOrders = [];
     const celebration = {
       documentId: 'celebration-1',
       customroute: 'birthday-test',
@@ -147,13 +168,16 @@ test('new Razorpay orders use the saved price and existing orders retain theirs'
       },
     };
     const purchase = purchaseFactory({ strapi });
-    purchase.razorpay = async (_path, init) => {
-      const order = JSON.parse(init.body);
-      providerOrders.push(order);
-      return { id: `order_${providerOrders.length}`, status: 'created' };
-    };
+    purchase.razorpay = async () => assert.fail('Retired checkout must not contact the provider');
 
     const firstId = '00000000-0000-4000-8000-000000000001';
+    purchases.set(firstId, {
+      purchaseId: firstId, celebrationDocumentId: celebration.documentId,
+      razorpayOrderId: 'order_existing_india', status: 'created', productType: 'premium',
+      amountPaise: 1800, currency: 'INR',
+    });
+    const firstQuote = await purchase.getAccess(celebration.customroute, 'US');
+    assert.equal(firstQuote.amountPaise, 1800);
     const first = await purchase.createOrder({
       slug: celebration.customroute,
       purchaseId: firstId,
@@ -162,7 +186,6 @@ test('new Razorpay orders use the saved price and existing orders retain theirs'
     });
     assert.equal(first.amount, 1800);
     assert.equal(first.currency, 'INR');
-    assert.equal(providerOrders[0].amount, 1800);
 
     settings = { indiaPriceRupees: '36', otherCountriesPriceUsd: '5', indiaOriginalPriceRupees: '72', otherCountriesOriginalPriceUsd: '10' };
     const existing = await purchase.createOrder({
@@ -172,27 +195,20 @@ test('new Razorpay orders use the saved price and existing orders retain theirs'
       ownerId: 42,
     });
     assert.equal(existing.amount, 1800);
-    assert.equal(providerOrders.length, 1);
-
-    const second = await purchase.createOrder({
+    const newQuote = await purchase.getAccess(celebration.customroute, 'US');
+    assert.equal(newQuote.amountPaise, 3600);
+    await assert.rejects(() => purchase.createOrder({
       slug: celebration.customroute,
       purchaseId: '00000000-0000-4000-8000-000000000002',
       country: 'US',
       ownerId: 42,
-    });
-    assert.equal(second.amount, 3600);
-    assert.equal(providerOrders[1].amount, 3600);
+    }), { code: 'STANDARD_PREMIUM_RETIRED' });
+    assert.equal(purchases.size, 1);
 
     celebration.country = 'US';
-    const international = await purchase.createOrder({
-      slug: celebration.customroute,
-      purchaseId: '00000000-0000-4000-8000-000000000003',
-      country: 'IN',
-      ownerId: 42,
-    });
-    assert.equal(international.amount, 500);
+    const international = await purchase.getAccess(celebration.customroute, 'IN');
+    assert.equal(international.amountPaise, 500);
     assert.equal(international.currency, 'USD');
-    assert.equal(providerOrders[2].amount, 500);
 
     settings = {
       indiaPriceRupees: '36',
@@ -224,21 +240,12 @@ test('new Razorpay orders use the saved price and existing orders retain theirs'
     assert.equal(pkQuote.currency, 'PKR');
     assert.equal(pkQuote.originalAmountPaise, 15000);
 
-    for (const [index, country] of [null, 'India'].entries()) {
+    for (const country of [null, 'India']) {
       celebration.country = country;
       const quote = await purchase.getAccess(celebration.customroute, 'IN');
       assert.equal(quote.amountPaise, 3600);
       assert.equal(quote.currency, 'INR');
       assert.equal(quote.originalAmountPaise, 7200);
-      const legacyOrder = await purchase.createOrder({
-        slug: celebration.customroute,
-        purchaseId: `00000000-0000-4000-8000-00000000000${index + 4}`,
-        country: 'IN', ownerId: 42,
-      });
-      assert.equal(legacyOrder.amount, quote.amountPaise);
-      assert.equal(legacyOrder.currency, quote.currency);
-      assert.equal(providerOrders[index + 3].amount, quote.amountPaise);
-      assert.equal(providerOrders[index + 3].currency, quote.currency);
     }
 
     celebration.country = 'BG';
@@ -247,31 +254,25 @@ test('new Razorpay orders use the saved price and existing orders retain theirs'
     assert.equal(bulgarianQuote.amountPaise, 449);
     assert.equal(bulgarianQuote.originalAmountPaise, 899);
     const bulgarianPurchaseId = '00000000-0000-4000-8000-000000000006';
-    const bulgarianOrder = await purchase.createOrder({
-      slug: celebration.customroute, purchaseId: bulgarianPurchaseId,
-      country: 'US', ownerId: 42,
+    purchases.set(bulgarianPurchaseId, {
+      purchaseId: bulgarianPurchaseId, celebrationDocumentId: celebration.documentId,
+      razorpayOrderId: 'order_existing_bulgaria', status: 'created', productType: 'premium',
+      amountPaise: 449, currency: 'EUR',
     });
-    assert.equal(bulgarianOrder.currency, 'EUR');
-    assert.equal(bulgarianOrder.amount, 449);
-    assert.equal(providerOrders.at(-1).currency, 'EUR');
-    assert.equal(providerOrders.at(-1).amount, 449);
 
     settings.europePriceEur = '6.49';
-    const providerCount = providerOrders.length;
     const retriedBulgarianOrder = await purchase.createOrder({
       slug: celebration.customroute, purchaseId: bulgarianPurchaseId,
       country: 'IN', ownerId: 42,
     });
     assert.equal(retriedBulgarianOrder.currency, 'EUR');
     assert.equal(retriedBulgarianOrder.amount, 449, 'A retry retains the saved EUR order amount');
-    assert.equal(providerOrders.length, providerCount);
     const previousIndianOrder = await purchase.createOrder({
       slug: celebration.customroute, purchaseId: firstId,
       country: 'BG', ownerId: 42,
     });
     assert.equal(previousIndianOrder.currency, 'INR');
     assert.equal(previousIndianOrder.amount, 1800, 'Mapping changes never rewrite existing payment attempts');
-    assert.equal(providerOrders.length, providerCount);
 
     settings.europePriceEur = null;
     const missingEuroQuote = await purchase.getAccess(celebration.customroute, 'BG');
@@ -286,7 +287,7 @@ test('new Razorpay orders use the saved price and existing orders retain theirs'
   }
 });
 
-test('currency-pricing collection rows with 4 price fields override and extend regional PPP prices for PH, ID, MY, and SG', async () => {
+test('currency-pricing collection rows override and extend Standard and Story prices for PH, ID, MY, and SG', async () => {
   const currencyRows = [
     { currency: 'INR', standardPrice: '18', standardOriginalPrice: '49', storyPrice: '45', storyOriginalPrice: '99' },
     { currency: 'USD', standardPrice: '1', standardOriginalPrice: '3', storyPrice: '2.99', storyOriginalPrice: '7' },
@@ -339,4 +340,40 @@ test('currency-pricing collection rows with 4 price fields override and extend r
     originalMYR: 1900,
     originalSGD: 900,
   });
+});
+
+test('currency-pricing Firefly amounts override the old settings only for configured currencies', async () => {
+  const legacy = { fireflyGardenIndiaPriceRupees: 99, fireflyGardenIndiaOriginalPriceRupees: 149,
+    fireflyGardenOtherCountriesPriceUsd: 5, fireflyGardenOtherCountriesOriginalPriceUsd: 8 };
+  const rows = [
+    { currency: 'INR', standardPrice: 18, storyPrice: 45, fireflyPrice: '109.25', fireflyOriginalPrice: '159' },
+    { currency: 'USD', standardPrice: 1, storyPrice: 3, fireflyPrice: null, fireflyOriginalPrice: null },
+    { currency: 'GBP', standardPrice: 1, storyPrice: 2.49, fireflyPrice: 3.99, fireflyOriginalPrice: 7.99 },
+    { currency: 'SGD', standardPrice: 1.99, storyPrice: 3.99, fireflyOriginalPrice: 12 },
+  ];
+  const pricing = pricingFactory({ strapi: {
+    contentType: fakeContentType,
+    db: { query: uid => uid === 'api::currency-pricing.currency-pricing'
+      ? { findMany: async () => rows }
+      : { findOne: async () => legacy } },
+  } });
+  const expected = {
+    INR: 10925, originalINR: 15900,
+    USD: 500, originalUSD: 800,
+    GBP: 399, originalGBP: 799,
+  };
+  assert.deepEqual(await pricing.fireflySettings(), expected);
+  legacy.fireflyGardenIndiaPriceRupees = 0;
+  assert.deepEqual(await pricing.fireflySettings(), expected);
+  legacy.fireflyGardenIndiaPriceRupees = 99;
+  for (const invalidOriginal of [null, 109.25, 109, 199.999]) {
+    rows[0].fireflyOriginalPrice = invalidOriginal;
+    assert.deepEqual(await pricing.fireflySettings(), { ...expected, originalINR: null });
+  }
+  rows[0].fireflyPrice = '';
+  assert.deepEqual(await pricing.fireflySettings(), { ...expected, INR: 9900, originalINR: 14900 });
+  for (const invalidCurrent of [0, '109.251', 21474836.48]) {
+    rows[0].fireflyPrice = invalidCurrent;
+    assert.equal(await pricing.fireflySettings(), null);
+  }
 });

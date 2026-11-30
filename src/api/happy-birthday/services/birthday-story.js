@@ -2,6 +2,9 @@
 const { isDeepStrictEqual } = require('node:util');
 
 const {
+  FIREFLY_GARDEN,
+  storyPresentation,
+  storyFeatures,
   normalizeStory,
   materializeStory,
   storyExpired,
@@ -37,26 +40,37 @@ module.exports = ({ strapi }) => ({
       throw new Error('Standard celebration not found');
     const entry = await strapi.db.query(UID).findOne({
       where: {
-        customroute: slug, owner: ownerId, publishedAt: { $notNull: true },
-        $or: [{ journeyType: 'standard' }, { journeyType: null }],
+        customroute: slug, owner: ownerId, publishedAt: { $notNull: true }, erasureRequestedAt: null,
+        $or: [
+          { journeyType: 'standard' },
+          { journeyType: null },
+          { journeyType: 'story', storyPresentation: FIREFLY_GARDEN, premiumUnlocked: true, storyFirstPublishedAt: { $notNull: true } },
+        ],
       },
       populate: { images: true },
     });
     if (!entry || !Number.isFinite(celebrationWindowEndMs(entry)) || celebrationWindowEndMs(entry) <= Date.now())
       throw new Error('Standard celebration not found');
+    const firefly = entry.storyPresentation === FIREFLY_GARDEN;
+    if (firefly && (storyExpired(entry) || !entry.storyPublishedContent))
+      throw new Error('Standard celebration not found');
     const messages = standardMessages(entry.birthdaymessages);
-    const headline = messages.length > 3 ? messages.shift() : messages[0] || '';
+    const headline = firefly
+      ? entry.storyPublishedContent.greeting || entry.storyPublishedContent.intro || messages[0] || ''
+      : messages.length > 3 ? messages.shift() : messages[0] || '';
+    const photos = firefly
+      ? entry.storyPublishedContent.memories.flatMap(({ photo, caption }) => photo?.url ? [{ url: photo.url, name: photo.name, caption }] : [])
+      : (entry.images || []).slice(0, 3).map((asset, index) => ({ url: asset.url, name: asset.name, caption: messages[index] || '' }));
     // This is a read. The original link, assets, payments and expiry are untouched.
     return {
       slug: entry.customroute,
       forName: entry.personname || '', hostName: entry.hostname || '',
+      ...(firefly && { storyPresentation: FIREFLY_GARDEN }),
       headline, musicId: entry.musicId || '',
       triggerLocal: Date.parse(entry.triggerAt || '') > Date.now() + 120_000
         ? formatLocal(entry.triggerAt, timezoneForCountry(country, browserTimeZone)) : '',
-      photos: (entry.images || []).slice(0, 3).map((asset, index) => ({
-        url: asset.url, name: asset.name, caption: messages[index] || '',
-      })),
-      captions: messages.slice(0, 3),
+      photos,
+      captions: firefly ? photos.map(photo => photo.caption) : messages.slice(0, 3),
     };
   },
   async draft(documentId) {
@@ -100,6 +114,7 @@ module.exports = ({ strapi }) => ({
     }) > 0);
     return {
       documentId,
+      storyPresentation: storyPresentation(entry.storyPresentation ?? undefined),
       content: generatedDraftLink
         ? { ...entry.storyContent, slug: '' }
         : entry.storyContent,
@@ -126,7 +141,8 @@ module.exports = ({ strapi }) => ({
       slug: entry.customroute,
     };
   },
-  async create(ownerId, country, creationId) {
+  async create(ownerId, country, creationId, requestedPresentation) {
+    const presentation = storyPresentation(requestedPresentation);
     const user = await strapi.db
       .query('plugin::users-permissions.user')
       .findOne({ where: { id: ownerId } });
@@ -135,7 +151,12 @@ module.exports = ({ strapi }) => ({
       throw new Error('Invalid draft request');
     const slug = `story-${creationId}`;
     const previous = await this.findBySlug(slug);
-    if (previous) return this.read(previous.documentId, ownerId);
+    if (previous) {
+      const current = await this.read(previous.documentId, ownerId);
+      if (current.storyPresentation !== presentation)
+        throw new Error('This draft uses a different presentation');
+      return current;
+    }
     const content = {
       version: 1,
       forName: '',
@@ -143,7 +164,7 @@ module.exports = ({ strapi }) => ({
       // The required database route identifies this private draft. Only the
       // creator can choose the link that will eventually be published.
       slug: '',
-      musicId: '',
+      musicId: presentation === FIREFLY_GARDEN ? 'classic-celebration' : '',
       intro: '',
       greeting: '',
       cakeMessage: '',
@@ -167,6 +188,7 @@ module.exports = ({ strapi }) => ({
       status: 'draft',
       data: {
         journeyType: 'story',
+        storyPresentation: presentation,
         customroute: slug,
         owner: ownerId,
         country,
@@ -174,7 +196,7 @@ module.exports = ({ strapi }) => ({
         personemail: user.email,
         hostname: content.hostName,
         templateId: 'birthday-story',
-        musicId: 'none',
+        musicId: content.musicId || 'none',
         birthdaymessages: [],
         storyContent: content,
         storyRevision: 0,
@@ -191,7 +213,13 @@ module.exports = ({ strapi }) => ({
         throw new Error(
           'This story has expired and cannot be changed or republished',
         );
+      const presentation = storyPresentation(entry.storyPresentation ?? undefined);
+      for (const requested of [trigger.storyPresentation, input?.storyPresentation]) {
+        if (requested !== undefined && storyPresentation(requested) !== presentation)
+          throw new Error('The Story presentation cannot be changed');
+      }
       const content = normalizeStory(input, {
+        presentation,
         assets: entry.storyAssets || [],
         metadata: entry.storyAssetMetadata || {},
       });
@@ -271,46 +299,66 @@ module.exports = ({ strapi }) => ({
     }
     return this.read(documentId, ownerId);
   },
-  async attach(documentId, ownerId, fileId, duration) {
-    const entry = await this.owned(documentId, ownerId);
-    if (storyExpired(entry)) throw new Error('This story has expired');
-    const asset = await strapi.db
-      .query('plugin::upload.file')
-      .findOne({ where: { id: fileId } });
-    if (!asset || !/^(image|audio|video)\//.test(asset.mime))
-      throw new Error('Unsupported story upload');
-    if (asset.mime.startsWith('audio/') && !(duration > 0 && duration <= 30))
-      throw new Error('Voice message must be 30 seconds or shorter');
-    if (asset.mime.startsWith('video/') && !(duration > 0 && duration <= 10))
-      throw new Error('Video message must be 10 seconds or shorter');
-    if ((entry.storyAssets || []).length >= 30)
-      throw new Error('This story has reached its upload limit');
-    await strapi.documents(UID).update({
-      documentId,
-      status: 'draft',
-      data: {
-        storyAssets: { connect: [fileId] },
-        storyAssetMetadata: {
-          ...(entry.storyAssetMetadata || {}),
-          [fileId]: { duration: duration || null },
+  async attach(documentId, ownerId, fileId, duration, kind) {
+    await strapi.db.transaction(async () => {
+      const owned = await this.owned(documentId, ownerId);
+      // Serialize attachments to this draft before merging per-file metadata.
+      const locked = await strapi.db.query(UID).updateMany({
+        where: { id: owned.id },
+        data: { updatedAt: new Date() },
+      });
+      if (!locked.count) throw new Error('Story not found');
+      const entry = await this.owned(documentId, ownerId);
+      if (storyExpired(entry)) throw new Error('This story has expired');
+      const asset = await strapi.db
+        .query('plugin::upload.file')
+        .findOne({ where: { id: fileId } });
+      if (!asset || !/^(image|audio|video)\//.test(asset.mime))
+        throw new Error('Unsupported story upload');
+      const dance = kind === 'dance-track';
+      const firefly = entry.storyPresentation === FIREFLY_GARDEN;
+      if ((kind !== undefined && !dance) || (dance && (!firefly || asset.mime !== 'audio/mpeg')))
+        throw new Error('Choose a supported dance track for Firefly Garden');
+      if (firefly && !dance && !asset.mime.startsWith('image/'))
+        throw new Error('Firefly Garden supports photos and dance music');
+      if (dance && !(typeof duration === 'number' && duration > 0 && duration <= 120))
+        throw new Error('Dance music must be two minutes or shorter');
+      if (!dance && asset.mime.startsWith('audio/') && !(duration > 0 && duration <= 30))
+        throw new Error('Voice message must be 30 seconds or shorter');
+      if (asset.mime.startsWith('video/') && !(duration > 0 && duration <= 10))
+        throw new Error('Video message must be 10 seconds or shorter');
+      if ((entry.storyAssets || []).length >= 30)
+        throw new Error('This story has reached its upload limit');
+      await strapi.documents(UID).update({
+        documentId,
+        status: 'draft',
+        data: {
+          storyAssets: { connect: [fileId] },
+          storyAssetMetadata: {
+            ...(entry.storyAssetMetadata || {}),
+            [fileId]: { duration: duration || null, ...(dance ? { kind } : {}) },
+          },
         },
-      },
+      });
     });
     return this.read(documentId, ownerId);
   },
   async snapshot(entry) {
     if (isInternalStoryDraftLink(entry))
       throw new Error('Add link name');
+    const presentation = storyPresentation(entry.storyPresentation ?? undefined);
     const content = normalizeStory(entry.storyContent, {
       complete: true,
+      presentation,
       assets: entry.storyAssets || [],
       metadata: entry.storyAssetMetadata || {},
     });
-    return materializeStory(
+    const snapshot = materializeStory(
       content,
       entry.storyAssets || [],
       entry.storyAssetMetadata || {},
     );
+    return presentation === FIREFLY_GARDEN ? { ...snapshot, storyPresentation: presentation } : snapshot;
   },
   publicationFields(snapshot) {
     return {
@@ -319,13 +367,16 @@ module.exports = ({ strapi }) => ({
       birthdaymessages: snapshot.memories.map((m) => m.caption),
       musicId: snapshot.musicId || 'none',
       templateId: 'birthday-story',
+      storyPresentation: storyPresentation(snapshot.storyPresentation),
       images: snapshot.memories.map((m) => m.photoId),
       storyPublishedContent: snapshot,
     };
   },
-  async updatePublished(documentId, ownerId, revision) {
+  async updatePublished(documentId, ownerId, revision, requestedPresentation) {
     return strapi.db.transaction(async () => {
       const entry = await this.owned(documentId, ownerId);
+      if (requestedPresentation !== undefined && storyPresentation(requestedPresentation) !== storyPresentation(entry.storyPresentation ?? undefined))
+        throw new Error('The Story presentation cannot be changed');
       if (
         !entry.storyFirstPublishedAt ||
         storyExpired(entry) ||
@@ -421,6 +472,8 @@ module.exports = ({ strapi }) => ({
           : purchase;
         if (!canonical?.storySnapshot)
           throw new Error('Story payment snapshot is unavailable');
+        if (storyPresentation(canonical.storySnapshot.storyPresentation) !== storyPresentation(current.storyPresentation ?? undefined))
+          throw new Error('The paid Story uses a different presentation');
         await strapi.documents(UID).update({
           documentId: entry.documentId,
           status: 'draft',
@@ -436,7 +489,7 @@ module.exports = ({ strapi }) => ({
         duplicatePayment,
         celebrationSlug: purchase.celebrationSlug,
         expiresAt: current.expiresAt,
-        features: ['video', 'pdf'],
+        features: storyFeatures(current.storyPresentation),
         amountPaise: purchase.amountPaise,
         currency: purchase.currency,
       };

@@ -116,6 +116,10 @@
       ],
       "default": "standard"
     },
+    "storyPresentation": {
+      "type": "enumeration",
+      "enum": ["birthday-story", "firefly-garden"]
+    },
     "storyContent": {
       "type": "json",
       "private": true

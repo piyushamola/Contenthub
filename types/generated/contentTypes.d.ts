@@ -769,7 +769,7 @@ export interface ApiCurrencyPricingCurrencyPricing
   extends Struct.CollectionTypeSchema {
   collectionName: 'currency_pricings';
   info: {
-    description: 'Scalable per-currency pricing with 4 price fields: 2 current prices shown to users (Standard & Story) and 2 original cut prices for discounts';
+    description: 'Per-currency current and original prices for legacy Standard, Birthday Story, and Firefly Garden';
     displayName: 'Currency pricing';
     pluralName: 'currency-pricings';
     singularName: 'currency-pricing';
@@ -786,6 +786,22 @@ export interface ApiCurrencyPricingCurrencyPricing
     > &
       Schema.Attribute.Required &
       Schema.Attribute.Unique;
+    fireflyOriginalPrice: Schema.Attribute.Decimal &
+      Schema.Attribute.SetMinMax<
+        {
+          max: 21474836.47;
+          min: 0.01;
+        },
+        number
+      >;
+    fireflyPrice: Schema.Attribute.Decimal &
+      Schema.Attribute.SetMinMax<
+        {
+          max: 21474836.47;
+          min: 0.01;
+        },
+        number
+      >;
     locale: Schema.Attribute.String & Schema.Attribute.Private;
     localizations: Schema.Attribute.Relation<
       'oneToMany',
@@ -1045,6 +1061,9 @@ export interface ApiHappyBirthdayHappyBirthday
       Schema.Attribute.DefaultTo<0>;
     storyExpiredAt: Schema.Attribute.DateTime;
     storyFirstPublishedAt: Schema.Attribute.DateTime;
+    storyPresentation: Schema.Attribute.Enumeration<
+      ['birthday-story', 'firefly-garden']
+    >;
     storyPublishedContent: Schema.Attribute.JSON;
     storyPublishedRevision: Schema.Attribute.Integer &
       Schema.Attribute.DefaultTo<0>;
@@ -1453,6 +1472,42 @@ export interface ApiPremiumPricingPremiumPricing
         },
         number
       >;
+    fireflyGardenIndiaOriginalPriceRupees: Schema.Attribute.Decimal &
+      Schema.Attribute.SetMinMax<
+        {
+          max: 21474836.47;
+          min: 0.01;
+        },
+        number
+      >;
+    fireflyGardenIndiaPriceRupees: Schema.Attribute.Decimal &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMax<
+        {
+          max: 21474836.47;
+          min: 0.01;
+        },
+        number
+      > &
+      Schema.Attribute.DefaultTo<99>;
+    fireflyGardenOtherCountriesOriginalPriceUsd: Schema.Attribute.Decimal &
+      Schema.Attribute.SetMinMax<
+        {
+          max: 21474836.47;
+          min: 0.01;
+        },
+        number
+      >;
+    fireflyGardenOtherCountriesPriceUsd: Schema.Attribute.Decimal &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMax<
+        {
+          max: 21474836.47;
+          min: 0.01;
+        },
+        number
+      > &
+      Schema.Attribute.DefaultTo<5>;
     indiaOriginalPriceRupees: Schema.Attribute.Decimal &
       Schema.Attribute.SetMinMax<
         {

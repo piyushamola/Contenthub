@@ -5,7 +5,7 @@
     "singularName": "currency-pricing",
     "pluralName": "currency-pricings",
     "displayName": "Currency pricing",
-    "description": "Scalable per-currency pricing with 4 price fields: 2 current prices shown to users (Standard & Story) and 2 original cut prices for discounts"
+    "description": "Per-currency current and original prices for legacy Standard, Birthday Story, and Firefly Garden"
   },
   "options": {
     "draftAndPublish": false
@@ -46,6 +46,16 @@
       "type": "decimal",
       "required": false,
       "min": 0.01
+    },
+    "fireflyPrice": {
+      "type": "decimal",
+      "min": 0.01,
+      "max": 21474836.47
+    },
+    "fireflyOriginalPrice": {
+      "type": "decimal",
+      "min": 0.01,
+      "max": 21474836.47
     }
   }
 }

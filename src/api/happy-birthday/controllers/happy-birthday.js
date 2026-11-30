@@ -111,6 +111,9 @@ function serializeForDashboard(entry) {
     ...(entry.journeyType === 'story' ? {} : presentSchedule(entry)),
     premiumUnlocked: Boolean(entry.premiumUnlocked),
     journeyType: entry.journeyType || 'standard',
+    ...(entry.journeyType === 'story' && {
+      storyPresentation: entry.storyPresentation || 'birthday-story',
+    }),
     storyState: entry.journeyType === 'story' ? (entry.storyExpiredAt || (entry.storyFirstPublishedAt && Date.parse(entry.expiresAt) <= Date.now()) ? 'expired' : entry.storyFirstPublishedAt ? 'active' : 'draft') : null,
     hasUnpublishedChanges: entry.storyRevision !== entry.storyPublishedRevision,
     firstOpenedAt: typeof engagement.firstOpenedAt === 'string' ? engagement.firstOpenedAt : null,
@@ -187,6 +190,7 @@ module.exports = createCoreController(UID, ({ strapi }) => ({
     const pending = await strapi.db.query(UID).findOne({ where: { documentId: ctx.params.id, erasureRequestedAt: { $notNull: true } } });
     if (pending) return ctx.conflict('Deletion is in progress');
     const data = ctx.request.body?.data || {};
+    if (Object.hasOwn(data, 'storyPresentation')) return ctx.forbidden('The Story presentation cannot be changed');
     if (!isServerToken(ctx) && ['erasureRequestedAt', 'retentionExpiresAt'].some(key => Object.hasOwn(data, key))) return ctx.forbidden('Retention fields are managed by the server');
     if (!isServerToken(ctx)) {
       const story = await strapi.db.query(UID).findOne({ where: { documentId: ctx.params.id, journeyType: 'story' } });

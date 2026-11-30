@@ -60,7 +60,11 @@ function fixture({ celebration = {}, purchase = {}, prices = { INR: 900, USD: 10
       contentType: (uid) => ({ uid }),
       service: (uid) => {
         if (uid === PRICING_UID) return { currentPrices: async () => prices, storySettings: async () => prices };
-        if (uid === 'api::happy-birthday.birthday-story') return { findBySlug: async () => null };
+        if (uid === 'api::happy-birthday.birthday-story') return {
+          findBySlug: async () => null,
+          owned: async () => celebrationRow,
+          snapshot: async () => ({ slug: celebrationRow.customroute }),
+        };
         assert.fail(`Unexpected service ${uid}`);
       },
       db: celebrationLockFixture({
@@ -304,6 +308,15 @@ test('free, paid, expired and unpublished access return the expected capabilitie
   const free = f.service.accessFor(f.celebration, prices);
   assert.deepEqual(free.features, ['collage']);
   assert.equal(free.ownerId, 42);
+  const standard = { ...f.celebration, journeyType: 'standard', storyIsPublished: true };
+  assert.equal(f.service.accessFor(standard, prices).standardVideoAvailable, true);
+  for (const unusable of [
+    { celebrationStatus: 'paused' },
+    { triggerAt: new Date(Date.now() + 60_000).toISOString() },
+    { expiresAt: '2000-01-01T00:00:00.000Z' },
+    { storyIsPublished: false },
+    { journeyType: 'story' },
+  ]) assert.equal(f.service.accessFor({ ...standard, ...unusable }, prices).standardVideoAvailable, false);
   assert.deepEqual(f.service.accessFor({ ...f.celebration, premiumUnlocked: true }, prices).features, ['video', 'collage']);
   assert.equal(f.service.accessFor({ ...f.celebration, premiumUnlocked: true, expiresAt: '2000-01-01' }, prices).unlocked, false);
   const story = { ...f.celebration, journeyType: 'story', premiumUnlocked: true };
@@ -417,7 +430,7 @@ test('pending Story access uses its saved currency and amount when displaying an
 });
 
 
-test('checkout creates and reuses an owned order without an early-delivery acknowledgment', async t => {
+test('Story checkout creates and reuses an owned order without an early-delivery acknowledgment', async t => {
   const previousKey = process.env.RAZORPAY_KEY_ID;
   const previousSecret = process.env.RAZORPAY_KEY_SECRET;
   process.env.RAZORPAY_KEY_ID = 'rzp_test_dummy';
@@ -428,7 +441,7 @@ test('checkout creates and reuses an owned order without an early-delivery ackno
     if (previousSecret === undefined) delete process.env.RAZORPAY_KEY_SECRET;
     else process.env.RAZORPAY_KEY_SECRET = previousSecret;
   });
-  const f = fixture();
+  const f = fixture({ celebration: { journeyType: 'story', expiresAt: null } });
   f.rows[PURCHASE_UID].length = 0;
   const providerOrders = [];
   f.service.razorpay = async (endpoint, options) => {

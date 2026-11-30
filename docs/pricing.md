@@ -1,9 +1,18 @@
-# Standard Premium and Birthday Story pricing
+# Celebration pricing
 
-One **Premium pricing** singleton holds the independent prices for both paid
-products. Open **Content Manager → Single Types → Premium pricing**. Enter
-major currency units with at most two decimal places: `9` means ₹9, and `1.25`
-means US$1.25.
+Open **Content Manager → Collection Types → Currency pricing** and select the
+currency you want to edit. For Firefly Garden, `fireflyPrice` is the amount
+charged and `fireflyOriginalPrice` is the optional crossed-out amount.
+Enter major currency units with at most two decimal places. For example,
+`99` on the INR entry means ₹99 and `5` on the USD entry means US$5.
+
+When a Firefly current price is set on a currency entry, both Firefly fields
+on that entry take precedence. Leave its original field blank to hide the
+comparison. Existing entries can leave both new fields blank to keep their
+fallback prices. Visitors in a market without a configured Firefly price
+outside India use the USD price.
+
+The **Premium pricing** single type supplies these fallback fields.
 
 | Product/region | Current field | Default | Optional original field |
 | --- | --- | --- | --- |
@@ -11,6 +20,26 @@ means US$1.25.
 | Standard Premium, other countries | `otherCountriesPriceUsd` | 1 | `otherCountriesOriginalPriceUsd` |
 | Birthday Story, India | `storyIndiaPriceRupees` | 36 | `storyIndiaOriginalPriceRupees` |
 | Birthday Story, other countries | `storyOtherCountriesPriceUsd` | 5 | `storyOtherCountriesOriginalPriceUsd` |
+| Firefly Garden, India | `fireflyGardenIndiaPriceRupees` | 99 | `fireflyGardenIndiaOriginalPriceRupees` |
+| Firefly Garden, other countries | `fireflyGardenOtherCountriesPriceUsd` | 5 | `fireflyGardenOtherCountriesOriginalPriceUsd` |
+
+## Firefly Garden and legacy purchases
+
+Firefly Garden defaults to ₹99 and US$5 when its currency and legacy fallback
+fields are unset.
+An invalid stored price returns HTTP 503 when creating a new order. A pending
+order keeps its recorded amount and currency. A completed Firefly Garden has a
+paid page. Birthday Story PDF and video are separate entitlements.
+
+Deploy Contenthub before the frontend that requests Firefly Garden. The
+Contenthub release adds the optional `storyPresentation` field to the
+celebration schema. A Story without this field uses the Birthday Story
+presentation. Both paid presentations use the same signed Razorpay
+confirmation and refund flow.
+
+New Standard Premium purchase attempts return HTTP 410. Existing pending
+orders can still be resumed by their purchase ID, and existing payments
+continue through the original confirmation, status and refund endpoints.
 
 ## Current and original amounts
 
@@ -40,6 +69,7 @@ scope; they are consumed by Next's server layer:
 | --- | --- |
 | `GET /api/celebration-payments/pricing` | Standard `INR`, `USD`, `originalINR`, `originalUSD` |
 | `GET /api/celebration-payments/pricing?product=story` | Story values with the same keys |
+| `GET /api/celebration-payments/pricing?product=story&presentation=firefly-garden` | Firefly Garden values with the same keys |
 | `GET /api/celebration-payments/access/:slug` | The celebration's authoritative billing quote and existing access fields; optional `originalAmountPaise` is display metadata |
 
 API amounts are **minor units**: paise for INR and cents for USD. Thus ₹9 is
@@ -72,12 +102,11 @@ publication, entitlements or expiry.
 2. Enter the desired current and optional original amounts for each product
    and region. The singleton has `draftAndPublish: false`: use **Save**, with
    no separate Publish step.
-3. After saving, send the existing authenticated `POST /api/revalidate` to the
-   frontend with `x-revalidate-secret` matching its `REVALIDATE_SECRET` and
-   JSON `{"model":"premium-pricing"}`. Configure this in the CMS save workflow
-   or invoke it after an authorized edit. One call clears cached public prices
-   for both products, including removing a previously displayed comparison.
-   Saving alone does not invalidate Next's public price cache.
+3. After saving Birthday Story or legacy Standard prices, the authenticated
+   `POST /api/revalidate` clears their public price cache, including any removed
+   comparison price. Use `x-revalidate-secret` matching the frontend's
+   `REVALIDATE_SECRET` and JSON `{"model":"premium-pricing"}`. Firefly Garden
+   prices are read on every request.
 
 Backend access/order reads remain uncached and independent of this public
 cache. The [frontend setup](../../birthday-celebration/README-STRAPI-SETUP.md#standard-premium-and-birthday-story-pricing)
@@ -94,10 +123,14 @@ saved-order quotes. `scripts/test-birthday-story.cjs` and
 HTTP response and Story checkout coverage; the latter runs through the
 existing HTTP integration helper. `scripts/test-regression-server.cjs`
 covers the disposable launcher's token-protected mock-only pricing controls.
+The same HTTP gate covers retired Standard checkout and legacy order retries.
+`tests/helpers/firefly-garden-regression.cjs` covers Firefly pricing,
+ownership, photo validation, amount checks, capture, prefill and refund.
 The sibling frontend adds unit, browser/API and real-stack coverage listed
 in its handoff and NAV-03/PRICE-01–14 catalog cases.
 
-**No tests or verification commands were run for this request.** These are
-coverage references, not passing results. Run the appropriate documented
-gates only when testing is explicitly requested. The earlier October 15–16
-run records an older snapshot.
+On November 23, `npm run test:unit -- premium-pricing` and
+`npm run test:integration` passed on Node 22.23.4. The integration suite
+created the singleton with its defaults, saved both Firefly fields, rejected
+invalid amounts, and verified the pending order kept its original amount.
+The tests used disposable SQLite and a mock payment provider.

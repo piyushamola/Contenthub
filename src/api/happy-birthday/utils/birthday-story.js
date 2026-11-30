@@ -1,6 +1,8 @@
 'use strict';
 
 const MAX_ITEMS = 5;
+const BIRTHDAY_STORY = 'birthday-story';
+const FIREFLY_GARDEN = 'firefly-garden';
 const INTERNAL_DRAFT_ROUTE = /^story-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RESERVED = new Set([
   'about',
@@ -40,6 +42,14 @@ const RESERVED = new Set([
 function fail(message) {
   throw new Error(message);
 }
+function storyPresentation(value) {
+  if (value === undefined || value === BIRTHDAY_STORY) return BIRTHDAY_STORY;
+  if (value === FIREFLY_GARDEN) return FIREFLY_GARDEN;
+  fail('Choose a supported Story presentation');
+}
+function storyFeatures(presentation) {
+  return presentation === FIREFLY_GARDEN ? [] : ['video', 'pdf'];
+}
 function isInternalStoryDraftRoute(slug) {
   return INTERNAL_DRAFT_ROUTE.test(slug || '');
 }
@@ -71,13 +81,40 @@ function list(value, label, min, complete) {
 /** Accept partial drafts, but apply the full contract before payment/publication. */
 function normalizeStory(
   input,
-  { complete = false, assets = [], metadata = {} } = {},
+  { complete = false, assets = [], metadata = {}, presentation = BIRTHDAY_STORY } = {},
 ) {
   if (!input || typeof input !== 'object' || Array.isArray(input))
     fail('Invalid story');
   if (input.theme !== undefined && !['classic', 'pastel'].includes(input.theme))
     fail('Choose a supported story style');
+  const firefly = presentation === FIREFLY_GARDEN;
+  const completeStory = complete && !firefly;
+  const fireflyAvatar = input.fireflyAvatar;
+  if (firefly && (complete || fireflyAvatar !== undefined) && !['male', 'female'].includes(fireflyAvatar))
+    fail('Choose a male or female avatar');
+  const fireflyTheme = input.fireflyTheme;
+  const fireflyGrill = input.fireflyGrill;
+  if (firefly && fireflyTheme !== undefined && !['night', 'sunny'].includes(fireflyTheme))
+    fail('Choose a night or sunny island');
+  if (firefly && fireflyGrill !== undefined && !['fish', 'chicken', 'paneer'].includes(fireflyGrill))
+    fail('Choose fish, chicken, or paneer for the grill');
+  let fireflyWheel;
+  if (firefly && input.fireflyWheel !== undefined) {
+    if (!Array.isArray(input.fireflyWheel) || input.fireflyWheel.length < 2 || input.fireflyWheel.length > 6)
+      fail('Add 2–6 birthday wheel options');
+    fireflyWheel = input.fireflyWheel.map(option => text(option, 32, 'Birthday wheel option', true));
+    if (new Set(fireflyWheel.map(value => value.toLowerCase())).size !== fireflyWheel.length)
+      fail('Birthday wheel options must be different');
+  }
   const owned = new Map(assets.map((asset) => [asset.id, asset]));
+  const danceTrackId = firefly ? input.fireflyDanceTrackId : undefined;
+  if (danceTrackId != null) {
+    const danceTrack = owned.get(danceTrackId);
+    const info = metadata[danceTrackId];
+    if (danceTrack?.mime !== 'audio/mpeg' || info?.kind !== 'dance-track' ||
+        !(info.duration > 0 && info.duration <= 120))
+      fail('Choose a dance track uploaded to this garden');
+  }
   const media = (id, kind, required) => {
     if (id == null && !required) return null;
     const asset = owned.get(id);
@@ -100,8 +137,8 @@ function normalizeStory(
     fail(
       'Choose a different link name using at least 3 lowercase letters, numbers, or hyphens',
     );
-  const quizEnabled = input.quizEnabled === true;
-  const quiz = list(input.quiz || [], 'Quiz', 2, complete && quizEnabled).map(
+  const quizEnabled = !firefly && input.quizEnabled === true;
+  const quiz = list(firefly ? [] : input.quiz || [], 'Quiz', 2, complete && quizEnabled).map(
     (q) => {
       if (
         !q ||
@@ -135,16 +172,21 @@ function normalizeStory(
   return {
     version: 1,
     theme: 'pastel',
+    ...(firefly && fireflyAvatar ? { fireflyAvatar } : {}),
+    ...(firefly && fireflyTheme ? { fireflyTheme } : {}),
+    ...(firefly && fireflyGrill ? { fireflyGrill } : {}),
+    ...(fireflyWheel ? { fireflyWheel } : {}),
+    ...(danceTrackId !== undefined ? { fireflyDanceTrackId: danceTrackId } : {}),
     forName: text(input.forName, 80, 'Recipient name', complete),
     hostName: text(input.hostName, 80, 'Your name', complete),
     slug,
     musicId: text(input.musicId, 100, 'Music', false),
-    intro: text(input.intro, 400, 'Opening message', complete),
-    greeting: text(input.greeting, 240, 'Balloon greeting', complete),
-    cakeMessage: text(input.cakeMessage, 500, 'Cake message', complete),
-    letter: text(input.letter, 1800, 'Envelope letter', complete),
-    reasons: list(input.reasons || [], 'Reasons', 3, complete).map((v) =>
-      text(v, 240, 'Personal reason', complete),
+    intro: text(input.intro, 400, 'Opening message', completeStory),
+    greeting: text(input.greeting, 240, 'Balloon greeting', completeStory),
+    cakeMessage: text(input.cakeMessage, 500, 'Cake message', completeStory),
+    letter: text(input.letter, 1800, 'Envelope letter', completeStory),
+    reasons: list(input.reasons || [], 'Reasons', 3, completeStory).map((v) =>
+      text(v, 240, 'Personal reason', completeStory),
     ),
     memories: list(input.memories || [], 'Memories', 3, complete).map((m) => {
       if (!m || typeof m !== 'object') fail('Invalid memory');
@@ -158,7 +200,7 @@ function normalizeStory(
         fail('Choose a valid memory date');
       return {
         photoId: media(m.photoId, 'image', complete),
-        caption: text(m.caption, 600, 'Memory caption', complete),
+        caption: text(m.caption, 600, 'Memory caption', completeStory),
         date,
       };
     }),
@@ -167,7 +209,7 @@ function normalizeStory(
       input.scratchMessage,
       500,
       'Scratch-card message',
-      complete,
+      completeStory,
     ),
     quizEnabled,
     quiz,
@@ -190,6 +232,9 @@ function materializeStory(content, assets, metadata) {
           duration: metadata[content.voiceId]?.duration,
         }
       : null,
+    ...(content.fireflyDanceTrackId ? {
+      fireflyDanceTrack: { ...photo(content.fireflyDanceTrackId), mime: 'audio/mpeg', duration: metadata[content.fireflyDanceTrackId]?.duration },
+    } : {}),
     quiz: content.quizEnabled ? content.quiz : [],
   };
 }
@@ -201,4 +246,7 @@ function storyExpired(entry, now = Date.now()) {
   );
 }
 
-module.exports = { normalizeStory, materializeStory, storyExpired, isInternalStoryDraftLink, isInternalStoryDraftRoute };
+module.exports = {
+  BIRTHDAY_STORY, FIREFLY_GARDEN, storyPresentation, storyFeatures, normalizeStory,
+  materializeStory, storyExpired, isInternalStoryDraftLink, isInternalStoryDraftRoute,
+};

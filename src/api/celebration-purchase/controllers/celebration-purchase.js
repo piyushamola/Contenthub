@@ -1,6 +1,7 @@
 'use strict';
 
 const { createCoreController } = require('@strapi/strapi').factories;
+const { BIRTHDAY_STORY, FIREFLY_GARDEN } = require('../../happy-birthday/utils/birthday-story');
 
 const UID = 'api::celebration-purchase.celebration-purchase';
 
@@ -14,6 +15,16 @@ function message(error) {
 module.exports = createCoreController(UID, ({ strapi }) => ({
   async pricing(ctx) {
     const pricing = strapi.service('api::premium-pricing.premium-pricing');
+    const presentation = ctx.query.presentation;
+    if (presentation !== undefined &&
+      (ctx.query.product !== 'story' || ![BIRTHDAY_STORY, FIREFLY_GARDEN].includes(presentation)))
+      return ctx.badRequest('Choose a supported Story presentation');
+    if (presentation === FIREFLY_GARDEN) {
+      const prices = await pricing.fireflySettings();
+      if (!prices) ctx.throw(503, 'Firefly Garden pricing is unavailable');
+      ctx.body = prices;
+      return;
+    }
     ctx.body = ctx.query.product === 'story' ? await pricing.storySettings() : await pricing.currentPrices();
   },
 
@@ -44,6 +55,8 @@ module.exports = createCoreController(UID, ({ strapi }) => ({
       // (derived from its own verified session) and the service persists it.
       ctx.body = await strapi.service(UID).createOrder(ctx.request.body || {});
     } catch (error) {
+      if (error.code === 'STANDARD_PREMIUM_RETIRED') ctx.throw(410, error.message);
+      if (error.code === 'FIREFLY_PRICE_UNAVAILABLE') ctx.throw(503, error.message);
       strapi.log.error(`Create celebration order failed: ${message(error)}`);
       return ctx.badRequest(message(error));
     }

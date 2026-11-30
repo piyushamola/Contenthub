@@ -5,7 +5,12 @@ const { createCoreService } = require('@strapi/strapi').factories;
 const UID = 'api::premium-pricing.premium-pricing';
 const CURRENCY_PRICING_UID = 'api::currency-pricing.currency-pricing';
 const DEFAULT_PRICES = Object.freeze({ INR: 900, USD: 100 });
+const MAX_ORDER_AMOUNT = 2_147_483_647;
 const SUPPORTED_CURRENCIES = new Set(['INR', 'USD', 'GBP', 'EUR', 'PKR', 'PHP', 'IDR', 'MYR', 'SGD']);
+const FIREFLY_FALLBACKS = [
+  { currency: 'INR', currentField: 'fireflyGardenIndiaPriceRupees', originalField: 'fireflyGardenIndiaOriginalPriceRupees', amount: 99 },
+  { currency: 'USD', currentField: 'fireflyGardenOtherCountriesPriceUsd', originalField: 'fireflyGardenOtherCountriesOriginalPriceUsd', amount: 5 },
+];
 
 function toMinorUnits(value, label) {
   const amount = Number(value);
@@ -67,7 +72,8 @@ async function loadCurrencyPricingRows(strapi) {
   const query = strapi?.db?.query?.(CURRENCY_PRICING_UID);
   if (!query || typeof query.findMany !== 'function') return [];
   const rows = await query.findMany({
-    select: ['currency', 'standardPrice', 'standardOriginalPrice', 'storyPrice', 'storyOriginalPrice'],
+    select: ['currency', 'standardPrice', 'standardOriginalPrice', 'storyPrice', 'storyOriginalPrice',
+      'fireflyPrice', 'fireflyOriginalPrice'],
   });
   return Array.isArray(rows) ? rows : [];
 }
@@ -75,12 +81,18 @@ async function loadCurrencyPricingRows(strapi) {
 function applyCurrencyPricingRows(base, rows, product) {
   if (!rows.length) return base;
   const result = { ...base };
-  const currentField = product === 'story' ? 'storyPrice' : 'standardPrice';
-  const originalField = product === 'story' ? 'storyOriginalPrice' : 'standardOriginalPrice';
+  const currentField = `${product}Price`;
+  const originalField = `${product}OriginalPrice`;
+  const isFirefly = product === 'firefly';
   for (const row of rows) {
     const currency = String(row?.currency || '').trim().toUpperCase();
     if (!SUPPORTED_CURRENCIES.has(currency)) continue;
-    const current = toMinorUnits(row[currentField], `${currency} ${product} price`);
+    const label = `${currency} ${product} price`;
+    const current = isFirefly
+      ? optionalCurrentMinorUnits(row[currentField], label)
+      : toMinorUnits(row[currentField], label);
+    if (current === null) continue;
+    if (isFirefly && current > MAX_ORDER_AMOUNT) throw new Error(`${label} exceeds the maximum order amount`);
     const original = originalMinorUnits(row[originalField], current);
     result[currency] = current;
     result[`original${currency}`] = original;
@@ -89,6 +101,30 @@ function applyCurrencyPricingRows(base, rows, product) {
 }
 
 module.exports = createCoreService(UID, ({ strapi }) => ({
+  async fireflySettings() {
+    const [settings, currencyRows] = await Promise.all([
+      strapi.db.query(UID).findOne({
+        select: [
+          'fireflyGardenIndiaPriceRupees', 'fireflyGardenIndiaOriginalPriceRupees',
+          'fireflyGardenOtherCountriesPriceUsd', 'fireflyGardenOtherCountriesOriginalPriceUsd',
+        ],
+      }),
+      loadCurrencyPricingRows(strapi),
+    ]);
+    try {
+      const prices = applyCurrencyPricingRows({}, currencyRows, 'firefly');
+      for (const { currency, currentField, originalField, amount } of FIREFLY_FALLBACKS) {
+        if (Object.hasOwn(prices, currency)) continue;
+        const current = toMinorUnits(settings?.[currentField] ?? amount, `${currency} Firefly Garden price`);
+        if (current > MAX_ORDER_AMOUNT) return null;
+        prices[currency] = current;
+        prices[`original${currency}`] = originalMinorUnits(settings?.[originalField], current);
+      }
+      return prices;
+    } catch {
+      return null;
+    }
+  },
   async storySettings() {
     const [settings, currencyRows] = await Promise.all([
       strapi.db.query(UID).findOne({

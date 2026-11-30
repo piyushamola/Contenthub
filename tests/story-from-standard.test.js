@@ -13,7 +13,11 @@ function fixture(overrides = {}) {
   const service = createService({ strapi: { db: { query: () => ({
     findOne: async ({ where, populate }) => {
       assert.equal(where.publishedAt.$notNull, true);
-      assert.deepEqual(where.$or, [{ journeyType: 'standard' }, { journeyType: null }]);
+      assert.deepEqual(where.$or, [
+        { journeyType: 'standard' },
+        { journeyType: null },
+        { journeyType: 'story', storyPresentation: 'firefly-garden', premiumUnlocked: true, storyFirstPublishedAt: { $notNull: true } },
+      ]);
       assert.deepEqual(populate, { images: true });
       return where.owner === 7 && where.customroute === entry.customroute ? entry : null;
     },

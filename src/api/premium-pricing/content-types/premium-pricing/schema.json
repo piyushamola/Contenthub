@@ -114,6 +114,30 @@
       "type": "decimal",
       "required": false,
       "min": 0.01
+    },
+    "fireflyGardenIndiaPriceRupees": {
+      "type": "decimal",
+      "required": true,
+      "min": 0.01,
+      "max": 21474836.47,
+      "default": 99
+    },
+    "fireflyGardenIndiaOriginalPriceRupees": {
+      "type": "decimal",
+      "min": 0.01,
+      "max": 21474836.47
+    },
+    "fireflyGardenOtherCountriesPriceUsd": {
+      "type": "decimal",
+      "required": true,
+      "min": 0.01,
+      "max": 21474836.47,
+      "default": 5
+    },
+    "fireflyGardenOtherCountriesOriginalPriceUsd": {
+      "type": "decimal",
+      "min": 0.01,
+      "max": 21474836.47
     }
   }
 }

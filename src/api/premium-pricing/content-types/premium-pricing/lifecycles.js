@@ -2,7 +2,14 @@
 
 const { errors } = require('@strapi/utils');
 
-const CURRENT_FIELDS = ['indiaPriceRupees', 'otherCountriesPriceUsd', 'storyIndiaPriceRupees', 'storyOtherCountriesPriceUsd'];
+const CURRENT_FIELDS = [
+  'indiaPriceRupees',
+  'otherCountriesPriceUsd',
+  'storyIndiaPriceRupees',
+  'storyOtherCountriesPriceUsd',
+  'fireflyGardenIndiaPriceRupees',
+  'fireflyGardenOtherCountriesPriceUsd',
+];
 const OPTIONAL_CURRENT_FIELDS = [
   'ukPriceGbp',
   'europePriceEur',
@@ -22,6 +29,8 @@ const ORIGINAL_FIELDS = [
   'storyUkOriginalPriceGbp',
   'storyEuropeOriginalPriceEur',
   'storyPakistanOriginalPricePkr',
+  'fireflyGardenIndiaOriginalPriceRupees',
+  'fireflyGardenOtherCountriesOriginalPriceUsd',
 ];
 
 function usesMinorUnits(value) {

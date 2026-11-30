@@ -10,6 +10,7 @@ const PRICING_UID = 'api::premium-pricing.premium-pricing';
 const { celebrationExpiresAt, paidCelebrationExpiresAt } = require('../../happy-birthday/utils/celebration-expiry');
 const { assertStoryCheckoutSchedule } = require('../../happy-birthday/utils/celebration-schedule');
 const { withCelebrationLock } = require('../../happy-birthday/utils/celebration-lock');
+const { BIRTHDAY_STORY, FIREFLY_GARDEN, storyFeatures } = require('../../happy-birthday/utils/birthday-story');
 const DEMO_SLUGS = new Set(
   (process.env.BIRTHDAY_EXPIRY_EXCLUDED_ROUTES || 'elena,matt,mike')
     .split(',')
@@ -111,12 +112,14 @@ module.exports = createCoreService(PURCHASE_UID, ({ strapi }) => ({
         'createdAt',
         'updatedAt',
         'expiresAt',
+        'triggerAt',
+        'celebrationStatus',
         'country',
         'premiumUnlocked',
         'premiumPurchasedAt',
         'premiumPurchaseId',
         'premiumPaymentId',
-        'journeyType', 'storyFirstPublishedAt', 'storyExpiredAt',
+        'journeyType', 'storyPresentation', 'storyFirstPublishedAt', 'storyExpiredAt',
       ],
       populate: { owner: { select: ['id'] } },
     });
@@ -126,6 +129,7 @@ module.exports = createCoreService(PURCHASE_UID, ({ strapi }) => ({
   },
 
   accessFor(celebration, prices, fallbackCountry) {
+    const isStory = celebration.journeyType === 'story';
     const expiresAt = celebration.journeyType === 'story' ? celebration.expiresAt : celebrationExpiresAt(celebration);
     const expiryMs = Date.parse(expiresAt || '');
     const unlocked = Boolean(
@@ -134,28 +138,40 @@ module.exports = createCoreService(PURCHASE_UID, ({ strapi }) => ({
         Number.isFinite(expiryMs) &&
         expiryMs > Date.now(),
     );
-    const offer = offerForCountry(billingCountry(celebration, fallbackCountry), prices);
+    const offer = offerForCountry(billingCountry(celebration, fallbackCountry), prices || { INR: 0, USD: 0 });
     return {
       contentVersion: celebration.updatedAt instanceof Date
         ? celebration.updatedAt.toISOString()
         : typeof celebration.updatedAt === 'string' ? celebration.updatedAt : null,
       unlocked,
-      features: celebration.journeyType === 'story' ? (unlocked ? ['video', 'pdf'] : []) : unlocked ? ['video', 'collage'] : ['collage'],
+      standardVideoAvailable: !isStory && celebration.storyIsPublished === true &&
+        celebration.celebrationStatus !== 'paused' &&
+        !(Date.parse(celebration.triggerAt || '') > Date.now()) && expiryMs > Date.now(),
+      features: isStory ? (unlocked ? storyFeatures(celebration.storyPresentation) : []) : unlocked ? ['video', 'collage'] : ['collage'],
       journeyType: celebration.journeyType || 'standard',
+      ...(isStory && { storyPresentation: celebration.storyPresentation || BIRTHDAY_STORY }),
       expiresAt,
       amountPaise: offer.amountPaise,
       currency: offer.currency,
-      originalAmountPaise: originalForQuote(prices, offer.currency, offer.amountPaise),
+      originalAmountPaise: originalForQuote(prices || {}, offer.currency, offer.amountPaise),
       // Lets the Next.js layer recognize a logged-in owner as the host from
       // any device, without a second round trip just to read this field.
       ownerId: celebration?.owner?.id ?? null,
     };
   },
 
+  async pricesFor(celebration) {
+    const pricing = strapi.service(PRICING_UID);
+    if (celebration.journeyType !== 'story') return pricing.currentPrices();
+    return celebration.storyPresentation === FIREFLY_GARDEN ? pricing.fireflySettings() : pricing.storySettings();
+  },
+
   async getAccess(slug, fallbackCountry) {
     const celebration = await this.findCelebration(slug);
     if (!celebration) return null;
-    const prices = celebration.journeyType === 'story' ? await strapi.service(PRICING_UID).storySettings() : await strapi.service(PRICING_UID).currentPrices();
+    const prices = celebration.journeyType === 'story'
+      ? await this.pricesFor(celebration)
+      : await this.pricesFor(celebration).catch(() => null);
     const access = this.accessFor(celebration, prices, fallbackCountry);
     if (celebration.journeyType === 'story' && !access.unlocked) {
       const pending = await strapi.db.query(PURCHASE_UID).findOne({ where: { celebrationDocumentId: celebration.documentId, productType: 'story', status: 'created' } });
@@ -163,7 +179,7 @@ module.exports = createCoreService(PURCHASE_UID, ({ strapi }) => ({
         ...access,
         amountPaise: pending.amountPaise,
         currency: pending.currency,
-        originalAmountPaise: originalForQuote(prices, pending.currency, pending.amountPaise),
+        originalAmountPaise: originalForQuote(prices || {}, pending.currency, pending.amountPaise),
       };
     }
     return access;
@@ -182,12 +198,11 @@ module.exports = createCoreService(PURCHASE_UID, ({ strapi }) => ({
     if (DEMO_SLUGS.has(celebration.customroute.toLowerCase())) {
       throw new Error('Demo celebrations do not require payment');
     }
-    const prices = celebration.journeyType === 'story' ? await strapi.service(PRICING_UID).storySettings() : await strapi.service(PRICING_UID).currentPrices();
-    const access = this.accessFor(celebration, prices, country);
+    const access = this.accessFor(celebration, null, country);
     if (celebration.storyExpiredAt || (celebration.journeyType !== 'story' && !access.expiresAt) || (access.expiresAt && Date.parse(access.expiresAt) <= Date.now())) {
       throw new Error('Celebration has expired');
     }
-    if (access.unlocked) return { alreadyUnlocked: true, access };
+    if (access.unlocked) return { alreadyUnlocked: true, access: await this.getAccess(slug, country) };
 
     // Run before returning an existing provider order too. Draft saves retain
     // old schedules, but starting checkout must require an explicit correction.
@@ -225,12 +240,25 @@ module.exports = createCoreService(PURCHASE_UID, ({ strapi }) => ({
       throw new Error(existing.productType === 'story' ? 'Checkout is already being prepared. Please try again in a moment' : 'This payment attempt cannot be reused');
     }
 
+    if (celebration.journeyType !== 'story') {
+      const error = new Error('Standard Premium checkout has ended');
+      error.code = 'STANDARD_PREMIUM_RETIRED';
+      throw error;
+    }
+    const prices = await this.pricesFor(celebration);
+    if (!prices) {
+      const error = new Error('Firefly Garden pricing is unavailable');
+      error.code = 'FIREFLY_PRICE_UNAVAILABLE';
+      throw error;
+    }
+
     // Only new orders use the latest Strapi price. A Razorpay order that
     // already exists keeps the amount recorded when it was created.
-    if (celebration.journeyType === 'story' && celebration.storyFirstPublishedAt) throw new Error('This story cannot be republished');
-    const storyDraft = celebration.journeyType === 'story' ? await strapi.service('api::happy-birthday.birthday-story').owned(celebration.documentId, normalizedOwnerId) : null;
-    if (storyDraft) assertStoryCheckoutSchedule(storyDraft);
-    const storySnapshot = storyDraft ? await strapi.service('api::happy-birthday.birthday-story').snapshot(storyDraft) : null;
+    if (celebration.storyFirstPublishedAt) throw new Error('This story cannot be republished');
+    const stories = strapi.service('api::happy-birthday.birthday-story');
+    const storyDraft = await stories.owned(celebration.documentId, normalizedOwnerId);
+    assertStoryCheckoutSchedule(storyDraft);
+    const storySnapshot = await stories.snapshot(storyDraft);
     const offer = offerForCountry(billingCountry(celebration, country), prices);
     const receipt = `whb_${purchaseId.replace(/-/g, '').slice(0, 28)}`;
     try { await strapi.db.query(PURCHASE_UID).create({
@@ -239,17 +267,17 @@ module.exports = createCoreService(PURCHASE_UID, ({ strapi }) => ({
         celebrationDocumentId: celebration.documentId,
         celebrationSlug: celebration.customroute,
         receipt,
-        productType: storyDraft ? 'story' : 'premium',
+        productType: 'story',
         // A database constraint also protects checkout across workers/tabs.
-        storyOrderKey: storyDraft ? celebration.documentId : null,
-        storySnapshot, storyRevision: storyDraft?.storyRevision ?? null,
+        storyOrderKey: celebration.documentId,
+        storySnapshot, storyRevision: storyDraft.storyRevision ?? null,
         amountPaise: offer.amountPaise,
         currency: offer.currency,
         status: 'creating',
         owner: normalizedOwnerId,
       },
     }); } catch (error) {
-      if (storyDraft && await strapi.db.query(PURCHASE_UID).findOne({ where: { storyOrderKey: celebration.documentId } })) throw new Error('Checkout is already being prepared. Please try again in a moment');
+      if (await strapi.db.query(PURCHASE_UID).findOne({ where: { storyOrderKey: celebration.documentId } })) throw new Error('Checkout is already being prepared. Please try again in a moment');
       throw error;
     }
 
@@ -261,7 +289,7 @@ module.exports = createCoreService(PURCHASE_UID, ({ strapi }) => ({
           currency: offer.currency,
           receipt,
           notes: {
-            product: storyDraft ? 'birthday_story_v1' : 'celebration_keepsake_v1',
+            product: celebration.storyPresentation === FIREFLY_GARDEN ? 'firefly_garden_v1' : 'birthday_story_v1',
             celebration_id: celebration.documentId,
           },
         }),

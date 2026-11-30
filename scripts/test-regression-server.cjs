@@ -57,9 +57,9 @@ async function main() {
       const response = await fetch(ready.cmsUrl + route, {
         method, headers: {
           ...(token || control ? { Authorization: `Bearer ${control ? ready.control.token : token}` } : {}),
-          ...(data ? { 'Content-Type': 'application/json' } : {}),
+          ...(data && !(data instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
         },
-        ...(data ? { body: JSON.stringify(data) } : {}), signal: AbortSignal.timeout(10_000),
+        ...(data ? { body: data instanceof FormData ? data : JSON.stringify(data) } : {}), signal: AbortSignal.timeout(10_000),
       });
       return { status: response.status, data: await response.json() };
     }
@@ -135,11 +135,36 @@ async function main() {
     const openedState = await request(`/__regression/celebrations/${slug}`, { control: true });
     assert.ok(openedState.data.rows.every((row) => row.triggerAt === openTrigger && row.guestwishes.some((wish) => wish.id === earlyWish.data.wish.id)));
     const purchaseId = crypto.randomUUID();
-    const order = await request('/api/celebration-payments/orders', { method: 'POST', token, data: {
-      slug, purchaseId, country: 'IN', ownerId: ready.users.creator.id,
-    } });
+    const ownerId = ready.users.creator.id;
+    const post = (route, data) => request(route, { method: 'POST', token, data });
+    assert.equal((await post('/api/celebration-payments/orders', { slug, purchaseId, country: 'IN', ownerId })).status, 410);
+
+    const gardenSlug = `garden-smoke-${crypto.randomUUID()}`;
+    const draft = await post('/api/birthday-stories', { ownerId, country: 'IN', storyPresentation: 'firefly-garden', creationId: crypto.randomUUID() });
+    assert.equal(draft.status, 200);
+    const editor = `/api/birthday-stories/${draft.data.documentId}`;
+    const photo = await require('sharp')({ create: { width: 40, height: 40, channels: 3, background: '#ceaabd' } }).png().toBuffer();
+    const uploads = new FormData();
+    for (let index = 1; index < 4; index++) uploads.append('files', new Blob([photo], { type: 'image/png' }), `garden-smoke-${index}.png`);
+    const uploaded = await post('/api/upload', uploads);
+    assert.equal(uploaded.status, 201);
+    assert.equal(uploaded.data.length, 3);
+    let latest = draft.data;
+    for (const file of uploaded.data) {
+      const attached = await post(`${editor}/attach`, { ownerId, fileId: file.id });
+      assert.equal(attached.status, 200);
+      latest = attached.data;
+    }
+    const saved = await post(`${editor}/save`, {
+      ownerId, revision: latest.revision, content: {
+        ...latest.content, slug: gardenSlug, forName: 'Smoke test', hostName: 'Regression Creator', fireflyAvatar: 'female',
+        memories: uploaded.data.map(file => ({ photoId: file.id, caption: 'A birthday memory', date: '' })),
+      },
+    });
+    assert.equal(saved.status, 200);
+    const order = await post('/api/celebration-payments/orders', { slug: gardenSlug, purchaseId, country: 'IN', ownerId });
     assert.equal(order.status, 200);
-    assert.equal(order.data.amount, 900);
+    assert.equal(order.data.amount, 9900);
     const captured = await request(`/__regression/payments/${order.data.orderId}/capture`, { method: 'POST', control: true, data: {} });
     assert.equal(captured.status, 200);
     const verifyData = { purchaseId, orderId: order.data.orderId, paymentId: captured.data.paymentId, signature: captured.data.signature };
@@ -147,7 +172,7 @@ async function main() {
     const verified = await request('/api/celebration-payments/verify', { method: 'POST', token, data: verifyData });
     assert.equal(verified.status, 200);
     assert.equal(verified.data.unlocked, true);
-    const state = await request(`/__regression/celebrations/${slug}`, { control: true });
+    const state = await request(`/__regression/celebrations/${gardenSlug}`, { control: true });
     assert.equal(state.data.rows.length, 2);
     assert.ok(state.data.rows.every((row) => row.premiumUnlocked && row.owner.id === ready.users.creator.id));
     assert.ok(state.data.rows.every((row) => !Object.hasOwn(row.owner, 'password')));
@@ -158,8 +183,9 @@ async function main() {
     assert.equal(refund.data.entitlementRevoked, true);
     const replayAfterRefund = await request('/api/celebration-payments/verify', { method: 'POST', token, data: verifyData });
     assert.equal(replayAfterRefund.data.pending, true);
-    const refundedState = await request(`/__regression/celebrations/${slug}`, { control: true });
+    const refundedState = await request(`/__regression/celebrations/${gardenSlug}`, { control: true });
     assert.ok(refundedState.data.rows.every((row) => row.premiumUnlocked === false));
+    assert.ok(refundedState.data.rows.every((row) => row.publishedAt === null));
     const expired = await request(`/__regression/celebrations/${slug}/expire`, { method: 'POST', control: true, data: {} });
     assert.equal(expired.status, 200);
     assert.equal(expired.data.cleanup.unpublished, 1);

@@ -69,13 +69,15 @@ for (const hook of ['beforeCreate', 'beforeUpdate', 'beforeUpdateMany']) {
 }
 
 for (const hook of ['beforeCreate', 'beforeUpdate', 'beforeUpdateMany']) {
-  test(`currency-pricing ${hook} validates the 4 price fields (2 current + 2 cut originals) and currency code`, () => {
+  test(`currency-pricing ${hook} validates prices and the currency code`, () => {
     const valid = {
       currency: ' php ',
       standardPrice: 49,
       standardOriginalPrice: 149,
       storyPrice: 99,
       storyOriginalPrice: 249.999,
+      fireflyPrice: '109.25',
+      fireflyOriginalPrice: '158.999',
     };
     currencyLifecycle[hook]({ params: { data: valid } });
     assert.equal(valid.currency, 'PHP');
@@ -83,6 +85,17 @@ for (const hook of ['beforeCreate', 'beforeUpdate', 'beforeUpdateMany']) {
     assert.equal(valid.standardOriginalPrice, 149);
     assert.equal(valid.storyPrice, 99);
     assert.equal(valid.storyOriginalPrice, null);
+    assert.equal(valid.fireflyPrice, '109.25');
+    assert.equal(valid.fireflyOriginalPrice, null);
+    const cleared = { fireflyPrice: null, fireflyOriginalPrice: null };
+    currencyLifecycle[hook]({ params: { data: cleared } });
+    assert.deepEqual(cleared, { fireflyPrice: null, fireflyOriginalPrice: null });
+    for (const invalid of [0, -1, '99.001', 21474836.48]) {
+      assert.throws(
+        () => currencyLifecycle[hook]({ params: { data: { fireflyPrice: invalid } } }),
+        (error) => error.name === 'ValidationError' && /fireflyPrice/.test(error.message),
+      );
+    }
 
     assert.throws(
       () => currencyLifecycle[hook]({ params: { data: { currency: 'INVALID', standardPrice: 10, storyPrice: 20 } } }),

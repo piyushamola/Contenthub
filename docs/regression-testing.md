@@ -1,5 +1,94 @@
 # Regression checks
 
+## Firefly Garden prices in Currency pricing
+
+The Currency pricing editor exposes an optional Firefly current and original
+price per currency. A configured currency entry drives both the public offer and
+checkout. Older entries use the existing fallback amounts. The pricing unit tests
+cover precedence, invalid inputs, and blank fields. The existing HTTP integration
+helper covers database edits, quotes, and preserving a pending order's amount.
+Frontend fixtures cover a configured currency and USD fallback. These checks were
+added to the existing gates and were not run for this change.
+
+## Firefly Garden publish pricing
+
+The Premium pricing singleton has separate Firefly Garden fields for INR
+and USD. The service defaults to ₹99 and US$5 for older records or an empty
+singleton. The HTTP regression checks valid edits, invalid amounts, Birthday
+Story pricing, and the recorded amount on a pending Firefly order.
+
+`npm run test:unit -- premium-pricing` and `npm run test:integration` passed
+on Node 22.23.4 with disposable SQLite. Deployment and a real Razorpay
+payment remain outside this run.
+
+## Firefly Garden dance-track uploads
+
+Firefly attachments accept a tagged MP3 up to two minutes. The Story save
+checks ownership, MIME and the saved attachment purpose before accepting
+its ID. The charged snapshot includes the selected audio. Removing it from
+the private draft after checkout leaves the charged track available for
+capture. The real HTTP helper covers non-owner attachments, invalid length,
+disallowed references, and snapshot preservation.
+
+Deploy Contenthub first. The existing `npm run check` gate covers the
+helper. No tests, builds or payment checks were run.
+
+## Firefly Garden birthday wheel
+
+The Firefly Story JSON normalizer validates two to six distinct wheel
+options of at most 32 characters. Older snapshots without options can be
+published and served. Birthday Story keeps the quiz contract. Firefly
+saves drop its retired quiz fields. The real HTTP helper covers invalid
+options and verifies that an edited private wheel cannot change the
+choices in a paid snapshot.
+
+The helper is part of `npm run check`. Tests and payment checks were not
+run. Deploy this backend before the frontend starts saving wheel choices.
+
+## November 23 Firefly Garden themes and grill menu
+
+The Story JSON normalizer preserves the Firefly night/sunny theme and
+fish/chicken/paneer menu. It rejects unknown values on Firefly saves.
+The optional fields are compatible with older drafts and are ignored
+for Birthday Story. The secret gift uses the existing scratch message.
+The HTTP helper covers invalid values and verifies that capture uses the
+theme, menu, and gift from the charged snapshot despite later edits.
+
+This coverage is in the existing `npm run check` gate. Tests and payment
+checks were not run. Deploy Contenthub before the frontend starts saving
+the new options.
+
+## November 23 Firefly Garden letter and quiz
+
+The existing Firefly HTTP regression helper now checks that checkout rejects
+duplicate quiz answers before calling the payment provider. A successful
+capture publishes the letter and enabled quiz from the charged snapshot
+even if the creator changes them in the private draft. The existing Story
+JSON contract and `npm run check` gate cover these cases. No tests, HTTP checks,
+builds or payment calls were run.
+
+## November 23 Firefly Garden soundtrack — unrun
+
+Firefly Garden now selects from the existing Birthday Story track list. The
+existing Firefly HTTP regression helper covers the selected music ID in the
+charged snapshot, the published page, and owner-only Birthday Story prefill.
+The existing backend music field and purchase contract support it directly.
+No tests, HTTP checks, builds or payment calls were run.
+
+## November 23 Firefly Garden avatar and memories — unrun
+
+Firefly Garden’s existing Story JSON draft and paid snapshot hold the selected
+avatar and ordered photos. New orders require a valid avatar and three to five
+owned images. Owner-only Birthday Story prefill reads the saved public photos
+in snapshot order. Previously created payment snapshots still publish through
+the existing capture path. No database field or token permission changed.
+
+The existing Firefly HTTP regression helper covers invalid avatars and photo
+counts, draft ownership, ordered four-photo prefill, and a signed capture that
+publishes the ordered photos and avatar from checkout despite later edits.
+It runs through the existing `npm run check` gate. No tests, HTTP checks,
+builds, typechecks or payment calls were run for this change.
+
 ## November 17–18 complete requested backend execution
 
 The later complete-regression request passed `npm run check` under Node 22.23.4:

@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
 
 // Exercise the real router, JWT authentication, policies and JSON contracts.
 // The server binds only to loopback and gets an unused port from the OS.
@@ -129,6 +130,7 @@ module.exports = async function checkHttpContracts(app, user, celebration) {
   assert.equal(storyPricing.status, 200);
   assert.deepEqual(storyPricing.body, { INR: 3600, USD: 500, originalINR: null, originalUSD: null });
   await require('./premium-pricing-regression.cjs')(app, user, celebration, request, serverToken.accessKey);
+  await require('./firefly-garden-regression.cjs')(app, user, request, serverToken.accessKey, other.id);
   await require('./story-from-standard-regression.cjs')(app, user, request, serverToken.accessKey, token, other.id);
   await require('./standard-edit-regression.cjs')(app, user, request, serverToken.accessKey, token, other.id);
   await require('./celebration-wishes-regression.cjs')(app, user, request, serverToken.accessKey, token);
@@ -204,8 +206,31 @@ module.exports = async function checkHttpContracts(app, user, celebration) {
   assert.equal(access.status, 200);
   assert.equal(access.body.ownerId, user.id);
   assert.equal(access.body.unlocked, false);
+  assert.equal(access.body.standardVideoAvailable, true);
   assert.equal(access.body.amountPaise, 900);
   assert.deepEqual(access.body.features, ['collage']);
+  const purchases = app.db.query('api::celebration-purchase.celebration-purchase');
+  const legacyPurchaseId = randomUUID();
+  const order = (purchaseId) => request('/celebration-payments/orders', {
+    token: serverToken.accessKey, method: 'POST',
+    body: { slug: celebration.customroute, purchaseId, country: 'IN', ownerId: user.id },
+  });
+  const retired = await order(legacyPurchaseId);
+  assert.equal(retired.status, 410);
+  assert.equal(await purchases.count({ where: { purchaseId: legacyPurchaseId } }), 0);
+  await purchases.create({ data: {
+    purchaseId: legacyPurchaseId, celebrationDocumentId: celebration.documentId,
+    celebrationSlug: celebration.customroute, receipt: legacyPurchaseId, razorpayOrderId: 'order_http_legacy_standard',
+    amountPaise: 975, currency: 'INR', status: 'created', productType: 'premium', owner: user.id,
+  } });
+  try {
+    const pending = await order(legacyPurchaseId);
+    assert.equal(pending.status, 200);
+    assert.equal(pending.body.orderId, 'order_http_legacy_standard');
+    assert.equal(pending.body.amount, 975);
+  } finally {
+    await purchases.delete({ where: { purchaseId: legacyPurchaseId } });
+  }
   assert.equal(typeof access.body.contentVersion, 'string');
   const updated = await request(`/happy-birthdays/${celebration.documentId}`, {
     token: serverToken.accessKey, method: 'PUT',
