@@ -1026,6 +1026,9 @@ export interface ApiHappyBirthdayHappyBirthday
     > &
       Schema.Attribute.Private;
     musicId: Schema.Attribute.String & Schema.Attribute.Required;
+    occasion: Schema.Attribute.Enumeration<
+      ['birthday', 'anniversary', 'love', 'sorry']
+    >;
     owner: Schema.Attribute.Relation<
       'manyToOne',
       'plugin::users-permissions.user'

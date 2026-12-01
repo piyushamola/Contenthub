@@ -4,6 +4,7 @@ const { isDeepStrictEqual } = require('node:util');
 const {
   FIREFLY_GARDEN,
   storyPresentation,
+  storyOccasion,
   storyFeatures,
   normalizeStory,
   materializeStory,
@@ -115,6 +116,7 @@ module.exports = ({ strapi }) => ({
     return {
       documentId,
       storyPresentation: storyPresentation(entry.storyPresentation ?? undefined),
+      ...(entry.occasion && { occasion: entry.occasion }),
       content: generatedDraftLink
         ? { ...entry.storyContent, slug: '' }
         : entry.storyContent,
@@ -141,8 +143,9 @@ module.exports = ({ strapi }) => ({
       slug: entry.customroute,
     };
   },
-  async create(ownerId, country, creationId, requestedPresentation) {
+  async create(ownerId, country, creationId, requestedPresentation, requestedOccasion) {
     const presentation = storyPresentation(requestedPresentation);
+    const occasion = storyOccasion(requestedOccasion, presentation);
     const user = await strapi.db
       .query('plugin::users-permissions.user')
       .findOne({ where: { id: ownerId } });
@@ -155,6 +158,8 @@ module.exports = ({ strapi }) => ({
       const current = await this.read(previous.documentId, ownerId);
       if (current.storyPresentation !== presentation)
         throw new Error('This draft uses a different presentation');
+      if (storyOccasion(current.occasion, presentation) !== occasion)
+        throw new Error('This draft uses a different occasion');
       return current;
     }
     const content = {
@@ -189,6 +194,7 @@ module.exports = ({ strapi }) => ({
       data: {
         journeyType: 'story',
         storyPresentation: presentation,
+        ...(requestedOccasion !== undefined && { occasion }),
         customroute: slug,
         owner: ownerId,
         country,
@@ -214,12 +220,18 @@ module.exports = ({ strapi }) => ({
           'This story has expired and cannot be changed or republished',
         );
       const presentation = storyPresentation(entry.storyPresentation ?? undefined);
+      const occasion = storyOccasion(entry.occasion ?? undefined, presentation);
       for (const requested of [trigger.storyPresentation, input?.storyPresentation]) {
         if (requested !== undefined && storyPresentation(requested) !== presentation)
           throw new Error('The Story presentation cannot be changed');
       }
+      for (const requested of [trigger.occasion, input?.occasion]) {
+        if (requested !== undefined && storyOccasion(requested, presentation) !== occasion)
+          throw new Error('The celebration occasion cannot be changed');
+      }
       const content = normalizeStory(input, {
         presentation,
+        occasion,
         assets: entry.storyAssets || [],
         metadata: entry.storyAssetMetadata || {},
       });
@@ -347,9 +359,11 @@ module.exports = ({ strapi }) => ({
     if (isInternalStoryDraftLink(entry))
       throw new Error('Add link name');
     const presentation = storyPresentation(entry.storyPresentation ?? undefined);
+    const occasion = storyOccasion(entry.occasion ?? undefined, presentation);
     const content = normalizeStory(entry.storyContent, {
       complete: true,
       presentation,
+      occasion,
       assets: entry.storyAssets || [],
       metadata: entry.storyAssetMetadata || {},
     });
@@ -358,7 +372,11 @@ module.exports = ({ strapi }) => ({
       entry.storyAssets || [],
       entry.storyAssetMetadata || {},
     );
-    return presentation === FIREFLY_GARDEN ? { ...snapshot, storyPresentation: presentation } : snapshot;
+    return {
+      ...snapshot,
+      ...(presentation === FIREFLY_GARDEN && { storyPresentation: presentation }),
+      ...(entry.occasion && { occasion }),
+    };
   },
   publicationFields(snapshot) {
     return {
@@ -372,11 +390,14 @@ module.exports = ({ strapi }) => ({
       storyPublishedContent: snapshot,
     };
   },
-  async updatePublished(documentId, ownerId, revision, requestedPresentation) {
+  async updatePublished(documentId, ownerId, revision, requestedPresentation, requestedOccasion) {
     return strapi.db.transaction(async () => {
       const entry = await this.owned(documentId, ownerId);
-      if (requestedPresentation !== undefined && storyPresentation(requestedPresentation) !== storyPresentation(entry.storyPresentation ?? undefined))
+      const presentation = storyPresentation(entry.storyPresentation ?? undefined);
+      if (requestedPresentation !== undefined && storyPresentation(requestedPresentation) !== presentation)
         throw new Error('The Story presentation cannot be changed');
+      if (requestedOccasion !== undefined && storyOccasion(requestedOccasion, presentation) !== storyOccasion(entry.occasion ?? undefined, presentation))
+        throw new Error('The celebration occasion cannot be changed');
       if (
         !entry.storyFirstPublishedAt ||
         storyExpired(entry) ||
@@ -472,8 +493,11 @@ module.exports = ({ strapi }) => ({
           : purchase;
         if (!canonical?.storySnapshot)
           throw new Error('Story payment snapshot is unavailable');
-        if (storyPresentation(canonical.storySnapshot.storyPresentation) !== storyPresentation(current.storyPresentation ?? undefined))
+        const presentation = storyPresentation(current.storyPresentation ?? undefined);
+        if (storyPresentation(canonical.storySnapshot.storyPresentation) !== presentation)
           throw new Error('The paid Story uses a different presentation');
+        if (storyOccasion(canonical.storySnapshot.occasion, presentation) !== storyOccasion(current.occasion ?? undefined, presentation))
+          throw new Error('The paid Story uses a different occasion');
         await strapi.documents(UID).update({
           documentId: entry.documentId,
           status: 'draft',

@@ -26,6 +26,12 @@
 module.exports = [
   {
     method: 'GET',
+    path: '/oauth-bridge/google/start',
+    handler: 'api::oauth-bridge.oauth-bridge.start',
+    config: { auth: false, policies: [] },
+  },
+  {
+    method: 'GET',
     path: '/oauth-bridge/:provider/callback',
     handler: 'api::oauth-bridge.oauth-bridge.callback',
     config: {

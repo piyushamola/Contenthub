@@ -22,6 +22,7 @@ module.exports = [
     },
   },
   "strapi::session",
+  "global::oauth-moments",
   "strapi::favicon",
   "strapi::public",
 ];

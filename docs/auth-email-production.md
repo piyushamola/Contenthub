@@ -30,3 +30,19 @@ The Google chooser currently shows the Strapi Cloud hostname because Google's ca
 5. In Google Auth Platform → Branding, set the app name to WishHappyBday, homepage to `https://www.wishhappybdayto.me`, and matching privacy/terms URLs. Verify the `wishhappybdayto.me` domain, submit branding verification, and publish the approved branding. [Google says the verified app name is shown after verification](https://support.google.com/cloud/answer/15549049?hl=en). Until then the chooser may show the callback domain, likely `auth.wishhappybdayto.me`, rather than the exact apex domain.
 
 Do not point the Strapi custom domain at the Vercel frontend; they must have separate hostnames.
+
+## CelebrateMoments Google sign-in
+
+Keep the Google redirect URI and the Strapi provider callback above. Publish the
+Contenthub bridge before enabling `CELEBRATE_MOMENTS_ENABLED=1` on the frontend.
+The frontend starts Moments sign-in at `/oauth-bridge/google/start`. The bridge
+records the short-lived attempt in the existing Strapi session and returns only
+to `https://www.celebratemomentswith.me`. Each frontend has its own sign-in cookie.
+
+Keep `FRONTEND_URL` and `FRONTEND_RESET_PASSWORD_URL` on WishHappyBday for
+email confirmation and password resets. Both sites use the same account records.
+The Moments confirmation and password-reset screens tell creators to return to
+their original tab after opening the WishHappyBday link.
+
+The local regression cases stub Google and use disposable sessions. The real
+Google round trip on both hosts needs a staging check before the public rollout.
