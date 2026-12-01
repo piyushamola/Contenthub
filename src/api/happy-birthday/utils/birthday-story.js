@@ -92,6 +92,9 @@ function normalizeStory(
   const fireflyAvatar = input.fireflyAvatar;
   if (firefly && (complete || fireflyAvatar !== undefined) && !['male', 'female'].includes(fireflyAvatar))
     fail('Choose a male or female avatar');
+  const fireflyCompanionAvatar = input.fireflyCompanionAvatar;
+  if (firefly && fireflyCompanionAvatar !== undefined && !['male', 'female'].includes(fireflyCompanionAvatar))
+    fail('Choose a male or female companion avatar');
   const fireflyTheme = input.fireflyTheme;
   const fireflyGrill = input.fireflyGrill;
   if (firefly && fireflyTheme !== undefined && !['night', 'sunny'].includes(fireflyTheme))
@@ -173,6 +176,7 @@ function normalizeStory(
     version: 1,
     theme: 'pastel',
     ...(firefly && fireflyAvatar ? { fireflyAvatar } : {}),
+    ...(firefly && fireflyCompanionAvatar ? { fireflyCompanionAvatar } : {}),
     ...(firefly && fireflyTheme ? { fireflyTheme } : {}),
     ...(firefly && fireflyGrill ? { fireflyGrill } : {}),
     ...(fireflyWheel ? { fireflyWheel } : {}),
