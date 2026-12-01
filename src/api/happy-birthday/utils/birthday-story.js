@@ -47,6 +47,19 @@ function storyPresentation(value) {
   if (value === FIREFLY_GARDEN) return FIREFLY_GARDEN;
   fail('Choose a supported Story presentation');
 }
+function storyOccasion(value, presentation = BIRTHDAY_STORY) {
+  if (value === undefined || value === 'birthday') return 'birthday';
+  if (presentation === BIRTHDAY_STORY && ['anniversary', 'love', 'sorry'].includes(value)) return value;
+  fail('Choose a supported celebration occasion');
+}
+function validCalendarDate(value) {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    Number.isFinite(Date.parse(value)) &&
+    new Date(value).toISOString().slice(0, 10) === value;
+}
+function isStoryTogetherSince(value, now = new Date()) {
+  return validCalendarDate(value) && !value.startsWith('0000-') && value <= now.toISOString().slice(0, 10);
+}
 function storyFeatures(presentation) {
   return presentation === FIREFLY_GARDEN ? [] : ['video', 'pdf'];
 }
@@ -81,7 +94,7 @@ function list(value, label, min, complete) {
 /** Accept partial drafts, but apply the full contract before payment/publication. */
 function normalizeStory(
   input,
-  { complete = false, assets = [], metadata = {}, presentation = BIRTHDAY_STORY } = {},
+  { complete = false, assets = [], metadata = {}, presentation = BIRTHDAY_STORY, occasion } = {},
 ) {
   if (!input || typeof input !== 'object' || Array.isArray(input))
     fail('Invalid story');
@@ -89,6 +102,17 @@ function normalizeStory(
     fail('Choose a supported story style');
   const firefly = presentation === FIREFLY_GARDEN;
   const completeStory = complete && !firefly;
+  const normalizedOccasion = storyOccasion(occasion, presentation);
+  const togetherSince = input.togetherSince === '' ? undefined : input.togetherSince;
+  if (togetherSince !== undefined && !['anniversary', 'love'].includes(normalizedOccasion))
+    fail('Time Together is only available for anniversary and love stories');
+  if (togetherSince !== undefined && !isStoryTogetherSince(togetherSince))
+    fail('Choose a valid Time Together date on or before today');
+  if (input.yesNoPrompt !== undefined && typeof input.yesNoPrompt !== 'string')
+    fail('Enter a question for the recipient');
+  const yesNoPrompt = text(input.yesNoPrompt, 160, 'Recipient question', false);
+  if (yesNoPrompt && normalizedOccasion === 'birthday')
+    fail('Recipient questions are only available for Moments stories');
   const fireflyAvatar = input.fireflyAvatar;
   if (firefly && (complete || fireflyAvatar !== undefined) && !['male', 'female'].includes(fireflyAvatar))
     fail('Choose a male or female avatar');
@@ -177,13 +201,15 @@ function normalizeStory(
     ...(firefly && fireflyGrill ? { fireflyGrill } : {}),
     ...(fireflyWheel ? { fireflyWheel } : {}),
     ...(danceTrackId !== undefined ? { fireflyDanceTrackId: danceTrackId } : {}),
+    ...(togetherSince !== undefined ? { togetherSince } : {}),
+    ...(yesNoPrompt ? { yesNoPrompt } : {}),
     forName: text(input.forName, 80, 'Recipient name', complete),
     hostName: text(input.hostName, 80, 'Your name', complete),
     slug,
     musicId: text(input.musicId, 100, 'Music', false),
     intro: text(input.intro, 400, 'Opening message', completeStory),
     greeting: text(input.greeting, 240, 'Balloon greeting', completeStory),
-    cakeMessage: text(input.cakeMessage, 500, 'Cake message', completeStory),
+    cakeMessage: text(input.cakeMessage, 500, normalizedOccasion === 'birthday' ? 'Cake message' : 'Celebration message', completeStory),
     letter: text(input.letter, 1800, 'Envelope letter', completeStory),
     reasons: list(input.reasons || [], 'Reasons', 3, completeStory).map((v) =>
       text(v, 240, 'Personal reason', completeStory),
@@ -191,12 +217,7 @@ function normalizeStory(
     memories: list(input.memories || [], 'Memories', 3, complete).map((m) => {
       if (!m || typeof m !== 'object') fail('Invalid memory');
       const date = text(m.date, 10, 'Memory date', false);
-      if (
-        date &&
-        (!/^\d{4}-\d{2}-\d{2}$/.test(date) ||
-          !Number.isFinite(Date.parse(date)) ||
-          new Date(date).toISOString().slice(0, 10) !== date)
-      )
+      if (date && !validCalendarDate(date))
         fail('Choose a valid memory date');
       return {
         photoId: media(m.photoId, 'image', complete),
@@ -247,6 +268,6 @@ function storyExpired(entry, now = Date.now()) {
 }
 
 module.exports = {
-  BIRTHDAY_STORY, FIREFLY_GARDEN, storyPresentation, storyFeatures, normalizeStory,
+  BIRTHDAY_STORY, FIREFLY_GARDEN, storyPresentation, storyOccasion, storyFeatures, normalizeStory,
   materializeStory, storyExpired, isInternalStoryDraftLink, isInternalStoryDraftRoute,
 };

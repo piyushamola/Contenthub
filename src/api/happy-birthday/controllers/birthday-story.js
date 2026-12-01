@@ -15,7 +15,7 @@ module.exports = ({ strapi }) => ({
     service(s).fromStandard(c.params.slug, b.ownerId, { country: b.country, browserTimeZone: b.browserTimeZone }),
   ),
   create: action(strapi, (s, c, b) =>
-    service(s).create(b.ownerId, b.country, b.creationId, b.storyPresentation),
+    service(s).create(b.ownerId, b.country, b.creationId, b.storyPresentation, b.occasion),
   ),
   wish: action(strapi, (s, c, b) => service(s).addWish(c.params.slug, b)),
   read: action(strapi, (s, c, b) =>
@@ -27,12 +27,13 @@ module.exports = ({ strapi }) => ({
       browserTimeZone: b.browserTimeZone,
       editorStep: b.editorStep,
       storyPresentation: b.storyPresentation,
+      occasion: b.occasion,
     }),
   ),
   attach: action(strapi, (s, c, b) =>
     service(s).attach(c.params.documentId, b.ownerId, b.fileId, b.duration, b.kind),
   ),
   updatePublished: action(strapi, (s, c, b) =>
-    service(s).updatePublished(c.params.documentId, b.ownerId, b.revision, b.storyPresentation),
+    service(s).updatePublished(c.params.documentId, b.ownerId, b.revision, b.storyPresentation, b.occasion),
   ),
 });

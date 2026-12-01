@@ -113,6 +113,7 @@ function serializeForDashboard(entry) {
     journeyType: entry.journeyType || 'standard',
     ...(entry.journeyType === 'story' && {
       storyPresentation: entry.storyPresentation || 'birthday-story',
+      ...(entry.occasion && { occasion: entry.occasion }),
     }),
     storyState: entry.journeyType === 'story' ? (entry.storyExpiredAt || (entry.storyFirstPublishedAt && Date.parse(entry.expiresAt) <= Date.now()) ? 'expired' : entry.storyFirstPublishedAt ? 'active' : 'draft') : null,
     hasUnpublishedChanges: entry.storyRevision !== entry.storyPublishedRevision,
@@ -170,6 +171,7 @@ module.exports = createCoreController(UID, ({ strapi }) => ({
   },
   async create(ctx) {
     const data = ctx.request.body?.data || {};
+    if (Object.hasOwn(data, 'occasion')) return ctx.forbidden('Use the Story creator to choose an occasion');
     if (!isServerToken(ctx) && Object.keys(data).some(key => key.startsWith('standardEdit') || key === 'standardRevision')) return ctx.forbidden('Use the celebration dashboard editor');
     if (!isServerToken(ctx) && ['erasureRequestedAt', 'retentionExpiresAt'].some(key => Object.hasOwn(data, key))) return ctx.forbidden('Retention fields are managed by the server');
     if (!isServerToken(ctx) && Object.keys(data).some((key) => key.startsWith('story') || key === 'journeyType')) return ctx.forbidden('Use the Birthday Story creator');
@@ -191,6 +193,7 @@ module.exports = createCoreController(UID, ({ strapi }) => ({
     if (pending) return ctx.conflict('Deletion is in progress');
     const data = ctx.request.body?.data || {};
     if (Object.hasOwn(data, 'storyPresentation')) return ctx.forbidden('The Story presentation cannot be changed');
+    if (Object.hasOwn(data, 'occasion')) return ctx.forbidden('The celebration occasion cannot be changed');
     if (!isServerToken(ctx) && ['erasureRequestedAt', 'retentionExpiresAt'].some(key => Object.hasOwn(data, key))) return ctx.forbidden('Retention fields are managed by the server');
     if (!isServerToken(ctx)) {
       const story = await strapi.db.query(UID).findOne({ where: { documentId: ctx.params.id, journeyType: 'story' } });

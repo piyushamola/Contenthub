@@ -1,5 +1,18 @@
 # Regression checks
 
+## CelebrateMoments Story drafts and publication
+
+The optional occasion field is set when the Story draft is created. The
+HTTP integration helper exercises owner checks, invalid occasions and dates,
+optional reply questions, and the data held in a captured payment snapshot.
+Private edits stay private until the owner explicitly publishes them. The
+helper uses the existing `npm run check` gate and stubbed payment calls.
+
+On December 1, 2026, `npm run test:integration` passed on Node 22.23.4 with
+disposable SQLite, a loopback HTTP server, and a stubbed payment provider.
+`npm run test:unit -- story-theme story-message celebration-schedule` also
+passed all 14 cases.
+
 ## Firefly Garden prices in Currency pricing
 
 The Currency pricing editor exposes an optional Firefly current and original

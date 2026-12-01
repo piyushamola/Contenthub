@@ -116,6 +116,10 @@
       ],
       "default": "standard"
     },
+    "occasion": {
+      "type": "enumeration",
+      "enum": ["birthday", "anniversary", "love", "sorry"]
+    },
     "storyPresentation": {
       "type": "enumeration",
       "enum": ["birthday-story", "firefly-garden"]
