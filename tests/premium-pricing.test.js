@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const pricingFactory = require('../src/api/premium-pricing/services/premium-pricing');
 const purchaseFactory = require('../src/api/celebration-purchase/services/celebration-purchase');
+const currencyPricingFactory = require('../src/api/currency-pricing/services/currency-pricing');
 
 const PRICING_UID = 'api::premium-pricing.premium-pricing';
 const PURCHASE_UID = 'api::celebration-purchase.celebration-purchase';
@@ -375,5 +376,27 @@ test('currency-pricing Firefly amounts override the old settings only for config
   for (const invalidCurrent of [0, '109.251', 21474836.48]) {
     rows[0].fireflyPrice = invalidCurrent;
     assert.equal(await pricing.fireflySettings(), null);
+  }
+});
+
+test('default PPP currency rows set every original price to 50% more than the current price', () => {
+  const service = currencyPricingFactory({ strapi: { contentType: fakeContentType } });
+  const rows = service.getDefaultPppRows();
+  assert.equal(rows.length, 9);
+  for (const row of rows) {
+    for (const [currentKey, originalKey] of [
+      ['standardPrice', 'standardOriginalPrice'],
+      ['storyPrice', 'storyOriginalPrice'],
+      ['fireflyPrice', 'fireflyOriginalPrice'],
+    ]) {
+      const current = row[currentKey];
+      const original = row[originalKey];
+      const expectedMin = Math.floor(current * 1.5 * 100) / 100;
+      const expectedMax = Math.ceil(current * 1.5);
+      assert.ok(
+        original >= expectedMin && original <= expectedMax,
+        `${row.currency} ${originalKey} (${original}) should be 1.5x ${currentKey} (${current})`,
+      );
+    }
   }
 });

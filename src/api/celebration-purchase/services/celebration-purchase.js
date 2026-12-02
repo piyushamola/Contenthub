@@ -328,6 +328,11 @@ module.exports = createCoreService(PURCHASE_UID, ({ strapi }) => ({
       } });
       return result;
     }
+    return this.grantLegacyStandardPurchase(purchase, payment);
+  },
+
+  /** Legacy fulfillment for pre-retirement Standard Premium orders. */
+  async grantLegacyStandardPurchase(purchase, payment) {
     return withCelebrationLock(strapi, purchase.celebrationDocumentId, async () => {
     const purchasedAt = toIsoFromUnix(payment.created_at);
     const celebrationBeforeGrant = await strapi.db.query(CELEBRATION_UID).findOne({

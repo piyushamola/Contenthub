@@ -5,15 +5,15 @@ const { createCoreService } = require('@strapi/strapi').factories;
 const UID = 'api::currency-pricing.currency-pricing';
 
 const DEFAULT_PPP_CURRENCY_PRICES = Object.freeze([
-  { currency: 'INR', standardPrice: 18, standardOriginalPrice: 49, storyPrice: 45, storyOriginalPrice: 99 },
-  { currency: 'PKR', standardPrice: 60, standardOriginalPrice: 150, storyPrice: 150, storyOriginalPrice: 350 },
-  { currency: 'PHP', standardPrice: 49, standardOriginalPrice: 149, storyPrice: 99, storyOriginalPrice: 249 },
-  { currency: 'IDR', standardPrice: 15000, standardOriginalPrice: 39000, storyPrice: 29000, storyOriginalPrice: 69000 },
-  { currency: 'MYR', standardPrice: 4, standardOriginalPrice: 12, storyPrice: 8, storyOriginalPrice: 19 },
-  { currency: 'SGD', standardPrice: 1.99, standardOriginalPrice: 5, storyPrice: 3.99, storyOriginalPrice: 9 },
-  { currency: 'GBP', standardPrice: 0.99, standardOriginalPrice: 2.99, storyPrice: 2.49, storyOriginalPrice: 6.99 },
-  { currency: 'EUR', standardPrice: 0.99, standardOriginalPrice: 2.99, storyPrice: 2.99, storyOriginalPrice: 6.99 },
-  { currency: 'USD', standardPrice: 1, standardOriginalPrice: 3, storyPrice: 2.99, storyOriginalPrice: 7 },
+  { currency: 'INR', standardPrice: 18, standardOriginalPrice: 27, storyPrice: 45, storyOriginalPrice: 68, fireflyPrice: 99, fireflyOriginalPrice: 149 },
+  { currency: 'PKR', standardPrice: 60, standardOriginalPrice: 90, storyPrice: 550, storyOriginalPrice: 825, fireflyPrice: 720, fireflyOriginalPrice: 1080 },
+  { currency: 'PHP', standardPrice: 49, standardOriginalPrice: 74, storyPrice: 119, storyOriginalPrice: 179, fireflyPrice: 155, fireflyOriginalPrice: 233 },
+  { currency: 'IDR', standardPrice: 15000, standardOriginalPrice: 22500, storyPrice: 32000, storyOriginalPrice: 48000, fireflyPrice: 42000, fireflyOriginalPrice: 63000 },
+  { currency: 'MYR', standardPrice: 4, standardOriginalPrice: 6, storyPrice: 9, storyOriginalPrice: 13.5, fireflyPrice: 11.5, fireflyOriginalPrice: 17.25 },
+  { currency: 'SGD', standardPrice: 1.99, standardOriginalPrice: 2.99, storyPrice: 2.7, storyOriginalPrice: 4.05, fireflyPrice: 3.5, fireflyOriginalPrice: 5.25 },
+  { currency: 'GBP', standardPrice: 0.99, standardOriginalPrice: 1.49, storyPrice: 1.59, storyOriginalPrice: 2.39, fireflyPrice: 2.05, fireflyOriginalPrice: 3.08 },
+  { currency: 'EUR', standardPrice: 0.99, standardOriginalPrice: 1.49, storyPrice: 2.99, storyOriginalPrice: 4.49, fireflyPrice: 4, fireflyOriginalPrice: 6 },
+  { currency: 'USD', standardPrice: 1, standardOriginalPrice: 1.5, storyPrice: 2.99, storyOriginalPrice: 4.49, fireflyPrice: 4, fireflyOriginalPrice: 6 },
 ]);
 
 module.exports = createCoreService(UID, ({ strapi }) => ({
