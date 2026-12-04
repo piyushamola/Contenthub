@@ -82,16 +82,28 @@ test('thrown Strapi and HTTP errors keep their real status and original exceptio
 test('auth rejection and owner routes are logged without private path segments or payloads', async () => {
   for (const [path, route] of [
     ['/api/users/me', '/api/users/me'],
+    ['/api/auth/local', '/api/auth/local'],
+    ['/api/auth/local/register', '/api/auth/local/register'],
     ['/api/happy-birthdays/mine', '/api/happy-birthdays/mine'],
     ['/api/happy-birthdays/all', '/api/happy-birthdays/all'],
     ['/api/happy-birthdays/private-document/pause', '/api/happy-birthdays/:documentId/pause'],
+    ['/api/happy-birthdays/private-document/erase', '/api/happy-birthdays/:documentId/erase'],
     ['/api/happy-birthdays/private-document', '/api/happy-birthdays/:documentId'],
+    ['/api/birthday-stories/private-document/save', '/api/birthday-stories/:documentId/save'],
+    ['/api/standard-celebrations/private-document/save', '/api/standard-celebrations/:documentId/save'],
+    ['/api/celebration-payments/access/private-document', '/api/celebration-payments/access/:slug'],
+    ['/api/celebration-payments/orders', '/api/celebration-payments/orders'],
+    ['/api/celebration-wishes/private-document', '/api/celebration-wishes/:slug'],
+    ['/api/celebration-schedule/preview', '/api/celebration-schedule/preview'],
+    ['/api/play-games/private-document/submit', '/api/play-games/:slug/submit'],
+    ['/api/upload/files/999', '/api/upload/files/:fileId'],
   ]) {
     const f = fixture({ path, status: 403, state: {}, get: () => '', request: { body: { email: 'private@example.test', password: 'private-password' } } });
     await f.middleware(f.ctx, async () => {});
     assert.equal(f.logs[0].record.route, route);
     assert.equal(f.logs[0].record.hasAuthorization, false);
     assert.equal(f.logs[0].record.reason, 'access_denied');
+    assert.equal(f.logs[0].record.message, 'Access denied by policy or permissions');
     assert.doesNotMatch(f.logs[0].line, /private-document|private@example|private-password/);
   }
 });

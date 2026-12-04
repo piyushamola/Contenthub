@@ -1,5 +1,7 @@
 const cronTasks = require('./cron-tasks');
 
+process.env.STRAPI_TELEMETRY_DISABLED = 'true';
+
 module.exports = ({ env }) => {
   const expiryCronEnabled = env.bool(
     'CELEBRATION_EXPIRY_CRON_ENABLED',
