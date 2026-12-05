@@ -22,7 +22,43 @@ module.exports = {
 
     try {
       const providersService = strapi.plugin('users-permissions').service('providers');
-      const user = await providersService.connect(provider, grantResponse, { grantResponse });
+      let user;
+      try {
+        user = await providersService.connect(provider, grantResponse, { grantResponse });
+      } catch (connectError) {
+        if (
+          provider === 'google' &&
+          /email is already taken/i.test(String(connectError?.message || ''))
+        ) {
+          const accessToken =
+            grantResponse.access_token || grantResponse.code || grantResponse.oauth_token;
+          const providers = await strapi
+            .store({ type: 'plugin', name: 'users-permissions', key: 'grant' })
+            .get();
+          const profile = await strapi
+            .plugin('users-permissions')
+            .service('providers-registry')
+            .run({
+              provider,
+              query: grantResponse,
+              accessToken,
+              providers,
+              grantResponse,
+            });
+          const email = typeof profile?.email === 'string' ? profile.email.trim().toLowerCase() : '';
+          if (email) {
+            user = await strapi.db
+              .query('plugin::users-permissions.user')
+              .findOne({ where: { email: { $eqi: email } } });
+            if (user && !user.confirmed) {
+              user = await strapi.db
+                .query('plugin::users-permissions.user')
+                .update({ where: { id: user.id }, data: { confirmed: true } });
+            }
+          }
+        }
+        if (!user) throw connectError;
+      }
 
       if (user.blocked) {
         return ctx.redirect(`${frontendUrl()}/login?error=blocked`);

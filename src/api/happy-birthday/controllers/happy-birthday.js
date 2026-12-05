@@ -180,7 +180,7 @@ module.exports = createCoreController(UID, ({ strapi }) => ({
     } catch (error) {
       const text = `${error?.message || ''} ${error?.details || ''}`;
       if (/unique|duplicate key|already exists/i.test(text)) {
-        ctx.throw(409, 'Custom route is already taken');
+        return ctx.conflict('Custom route is already taken');
       }
       throw error;
     }

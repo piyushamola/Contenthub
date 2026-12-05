@@ -166,12 +166,20 @@ module.exports = createCoreService(PURCHASE_UID, ({ strapi }) => ({
     return celebration.storyPresentation === FIREFLY_GARDEN ? pricing.fireflySettings() : pricing.storySettings();
   },
 
+  fallbackPricesFor(celebration) {
+    if (celebration.journeyType !== 'story') {
+      return { INR: 1800, USD: 225, GBP: 199, EUR: 249, PKR: 6000, PHP: 4900, IDR: 1500000, MYR: 400, SGD: 199 };
+    }
+    if (celebration.storyPresentation === FIREFLY_GARDEN) {
+      return { INR: 9900, USD: 500, GBP: 399, EUR: 449, PKR: 15000, PHP: 19900, IDR: 4900000, MYR: 1500, SGD: 699 };
+    }
+    return { INR: 4500, USD: 500, GBP: 399, EUR: 449, PKR: 15000, PHP: 9900, IDR: 2900000, MYR: 800, SGD: 399 };
+  },
+
   async getAccess(slug, fallbackCountry) {
     const celebration = await this.findCelebration(slug);
     if (!celebration) return null;
-    const prices = celebration.journeyType === 'story'
-      ? await this.pricesFor(celebration)
-      : await this.pricesFor(celebration).catch(() => null);
+    const prices = (await this.pricesFor(celebration).catch(() => null)) || this.fallbackPricesFor(celebration);
     const access = this.accessFor(celebration, prices, fallbackCountry);
     if (celebration.journeyType === 'story' && !access.unlocked) {
       const pending = await strapi.db.query(PURCHASE_UID).findOne({ where: { celebrationDocumentId: celebration.documentId, productType: 'story', status: 'created' } });
@@ -245,12 +253,7 @@ module.exports = createCoreService(PURCHASE_UID, ({ strapi }) => ({
       error.code = 'STANDARD_PREMIUM_RETIRED';
       throw error;
     }
-    const prices = await this.pricesFor(celebration);
-    if (!prices) {
-      const error = new Error('Firefly Garden pricing is unavailable');
-      error.code = 'FIREFLY_PRICE_UNAVAILABLE';
-      throw error;
-    }
+    const prices = (await this.pricesFor(celebration).catch(() => null)) || this.fallbackPricesFor(celebration);
 
     // Only new orders use the latest Strapi price. A Razorpay order that
     // already exists keeps the amount recorded when it was created.
