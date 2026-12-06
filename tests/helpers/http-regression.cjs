@@ -11,6 +11,15 @@ module.exports = async function checkHttpContracts(app, user, celebration) {
     app.server.listen(0, '127.0.0.1', resolve);
   });
   const base = `http://127.0.0.1:${app.server.httpServer.address().port}/api`;
+  const oauthStart = new URL('/oauth-bridge/google/start', base);
+  const invalidGoogleState = await fetch(oauthStart, { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
+  assert.equal(invalidGoogleState.status, 400, 'Google bridge requires a well-formed frontend nonce');
+  oauthStart.searchParams.set('state', 'm'.repeat(43));
+  const googleStart = await fetch(oauthStart, { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
+  assert.equal(googleStart.status, 302);
+  assert.equal(googleStart.headers.get('location'), '/api/connect/google?flow=celebrate-moments');
+  assert.match(googleStart.headers.get('set-cookie') || '', /koa\.sess=.*HttpOnly/i);
+
   async function request(route, { token, method = 'GET', body } = {}) {
     const response = await fetch(base + route, {
       method,
@@ -131,6 +140,7 @@ module.exports = async function checkHttpContracts(app, user, celebration) {
   assert.deepEqual(storyPricing.body, { INR: 3600, USD: 500, originalINR: null, originalUSD: null });
   await require('./premium-pricing-regression.cjs')(app, user, celebration, request, serverToken.accessKey);
   await require('./firefly-garden-regression.cjs')(app, user, request, serverToken.accessKey, other.id);
+  await require('./moments-story-regression.cjs')(app, user, request, serverToken.accessKey, token, other.id);
   await require('./story-from-standard-regression.cjs')(app, user, request, serverToken.accessKey, token, other.id);
   await require('./standard-edit-regression.cjs')(app, user, request, serverToken.accessKey, token, other.id);
   await require('./celebration-wishes-regression.cjs')(app, user, request, serverToken.accessKey, token);
