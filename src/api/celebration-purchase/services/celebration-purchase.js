@@ -6,7 +6,7 @@ const { createCoreService } = require('@strapi/strapi').factories;
 const PURCHASE_UID = 'api::celebration-purchase.celebration-purchase';
 const WEBHOOK_UID = 'api::payment-webhook-event.payment-webhook-event';
 const CELEBRATION_UID = 'api::happy-birthday.happy-birthday';
-const PRICING_UID = 'api::premium-pricing.premium-pricing';
+const PRICING_UID = 'api::currency-pricing.currency-pricing';
 const { celebrationExpiresAt, paidCelebrationExpiresAt } = require('../../happy-birthday/utils/celebration-expiry');
 const { assertStoryCheckoutSchedule } = require('../../happy-birthday/utils/celebration-schedule');
 const { withCelebrationLock } = require('../../happy-birthday/utils/celebration-lock');
@@ -171,7 +171,7 @@ module.exports = createCoreService(PURCHASE_UID, ({ strapi }) => ({
       return { INR: 1800, USD: 225, GBP: 199, EUR: 249, PKR: 6000, PHP: 4900, IDR: 1500000, MYR: 400, SGD: 199 };
     }
     if (celebration.storyPresentation === FIREFLY_GARDEN) {
-      return { INR: 9900, USD: 500, GBP: 399, EUR: 449, PKR: 15000, PHP: 19900, IDR: 4900000, MYR: 1500, SGD: 699 };
+      return { INR: 9900, USD: 500, GBP: 210, EUR: 500, PKR: 75000, PHP: 17400, IDR: 5000000, MYR: 1120, SGD: 350 };
     }
     return { INR: 4500, USD: 500, GBP: 399, EUR: 449, PKR: 15000, PHP: 9900, IDR: 2900000, MYR: 800, SGD: 399 };
   },

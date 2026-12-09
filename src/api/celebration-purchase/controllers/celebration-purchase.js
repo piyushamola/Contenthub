@@ -14,7 +14,7 @@ function message(error) {
 
 module.exports = createCoreController(UID, ({ strapi }) => ({
   async pricing(ctx) {
-    const pricing = strapi.service('api::premium-pricing.premium-pricing');
+    const pricing = strapi.service('api::currency-pricing.currency-pricing');
     const presentation = ctx.query.presentation;
     if (presentation !== undefined &&
       (ctx.query.product !== 'story' || ![BIRTHDAY_STORY, FIREFLY_GARDEN].includes(presentation)))

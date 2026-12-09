@@ -8,7 +8,7 @@ const { celebrationLockFixture } = require('./helpers/celebration-lock-fixture.c
 
 const PURCHASE_UID = 'api::celebration-purchase.celebration-purchase';
 const CELEBRATION_UID = 'api::happy-birthday.happy-birthday';
-const PRICING_UID = 'api::premium-pricing.premium-pricing';
+const PRICING_UID = 'api::currency-pricing.currency-pricing';
 const WEBHOOK_UID = 'api::payment-webhook-event.payment-webhook-event';
 const PURCHASE_ID = '00000000-0000-4000-8000-000000000001';
 

@@ -5,13 +5,11 @@ const { createHmac, randomUUID } = require('node:crypto');
 
 const CELEBRATION = 'api::happy-birthday.happy-birthday';
 const PURCHASE = 'api::celebration-purchase.celebration-purchase';
-const PRICING = 'api::premium-pricing.premium-pricing';
 const CURRENCY_PRICING = 'api::currency-pricing.currency-pricing';
 
 module.exports = async function checkFireflyCheckout(app, user, request, token, otherId) {
   const checkout = app.service(PURCHASE);
   const provider = checkout.razorpay;
-  const pricingDocuments = app.documents(PRICING);
   const currencyDocuments = app.documents(CURRENCY_PRICING);
   const currencyRows = [];
   const post = (route, body) => request(route, { token, method: 'POST', body });
@@ -25,7 +23,6 @@ module.exports = async function checkFireflyCheckout(app, user, request, token, 
   let capturedAmount = orderAmount - 1;
   let refundAmount = 0;
   let draft;
-  let pricingSettings;
   try {
     checkout.razorpay = async (route, options) => {
       calls.push(route);
@@ -49,19 +46,6 @@ module.exports = async function checkFireflyCheckout(app, user, request, token, 
     const pricing = await request(pricingRoute, { token });
     assert.equal(pricing.status, 200);
     assert.deepEqual(pricing.body, { INR: 9900, USD: 500, originalINR: null, originalUSD: null });
-    pricingSettings = await pricingDocuments.create({ data: {
-      storyIndiaPriceRupees: 45, storyOtherCountriesPriceUsd: 8,
-    } });
-    const setPrices = data => pricingDocuments.update({ documentId: pricingSettings.documentId, data });
-    assert.equal(Number(pricingSettings.fireflyGardenIndiaPriceRupees), 99);
-    assert.equal(Number(pricingSettings.fireflyGardenOtherCountriesPriceUsd), 5);
-    await assert.rejects(setPrices({ fireflyGardenIndiaPriceRupees: 0 }));
-    await assert.rejects(setPrices({ fireflyGardenOtherCountriesPriceUsd: 5.001 }), /two decimal places/);
-    assert.deepEqual((await request(pricingRoute, { token })).body, pricing.body);
-    await setPrices({ fireflyGardenOtherCountriesOriginalPriceUsd: 8.001 });
-    assert.equal((await request(pricingRoute, { token })).body.originalUSD, null);
-    await setPrices({ fireflyGardenIndiaOriginalPriceRupees: 149, fireflyGardenOtherCountriesOriginalPriceUsd: 8 });
-    assert.deepEqual((await request(pricingRoute, { token })).body, { INR: 9900, USD: 500, originalINR: 14900, originalUSD: 800 });
     const indiaPricing = await currencyDocuments.create({ data: {
       currency: 'INR', standardPrice: 18, storyPrice: 45,
     } });
@@ -72,9 +56,12 @@ module.exports = async function checkFireflyCheckout(app, user, request, token, 
     currencyRows.push(usdPricing);
     const setIndiaPrices = data => currencyDocuments.update({ documentId: indiaPricing.documentId, data });
     const setUsdPrices = data => currencyDocuments.update({ documentId: usdPricing.documentId, data });
-    assert.deepEqual((await request(pricingRoute, { token })).body, { INR: 9900, USD: 500, originalINR: 14900, originalUSD: 800 });
+    assert.deepEqual((await request(pricingRoute, { token })).body, pricing.body);
+    await setUsdPrices({ fireflyPrice: 6, fireflyOriginalPrice: 10.001 });
+    assert.equal((await request(pricingRoute, { token })).body.originalUSD, null);
     await setIndiaPrices({ fireflyPrice: 107.25, fireflyOriginalPrice: 159 });
     await setUsdPrices({ fireflyPrice: 6, fireflyOriginalPrice: 10 });
+    await assert.rejects(setIndiaPrices({ fireflyPrice: 0 }));
     await assert.rejects(setIndiaPrices({ fireflyPrice: 107.251 }), /two decimal places/);
     assert.deepEqual((await request(pricingRoute, { token })).body, { INR: orderAmount, USD: 600, originalINR: 15900, originalUSD: 1000 });
 
@@ -226,7 +213,6 @@ module.exports = async function checkFireflyCheckout(app, user, request, token, 
   } finally {
     checkout.razorpay = provider;
     for (const row of currencyRows) await currencyDocuments.delete({ documentId: row.documentId });
-    if (pricingSettings) await pricingDocuments.delete({ documentId: pricingSettings.documentId });
     if (draft) await app.documents(CELEBRATION).delete({ documentId: draft.documentId });
   }
 };

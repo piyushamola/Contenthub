@@ -57,7 +57,7 @@ let app;
   });
   const service = app.service('api::happy-birthday.birthday-story');
   const pricing = await app
-    .service('api::premium-pricing.premium-pricing')
+    .service('api::currency-pricing.currency-pricing')
     .storySettings();
   assert.deepEqual(pricing, { INR: 3600, USD: 500, originalINR: null, originalUSD: null });
   let draft = await service.create(user.id, 'IN', crypto.randomUUID());
@@ -627,18 +627,28 @@ let app;
   ).value;
   assert.equal(globalOrder.amount, 500);
   assert.equal(globalOrder.currency, 'USD');
-  const priceEntry = await app
-    .documents('api::premium-pricing.premium-pricing')
+  const inrPriceEntry = await app
+    .documents('api::currency-pricing.currency-pricing')
     .create({
       data: {
-        storyIndiaPriceRupees: 42,
-        storyOtherCountriesPriceUsd: 7,
-        storyIndiaOriginalPriceRupees: 84,
-        storyOtherCountriesOriginalPriceUsd: 14,
+        currency: 'INR',
+        standardPrice: 9,
+        storyPrice: 42,
+        storyOriginalPrice: 84,
+      },
+    });
+  const usdPriceEntry = await app
+    .documents('api::currency-pricing.currency-pricing')
+    .create({
+      data: {
+        currency: 'USD',
+        standardPrice: 1,
+        storyPrice: 7,
+        storyOriginalPrice: 14,
       },
     });
   assert.deepEqual(
-    await app.service('api::premium-pricing.premium-pricing').storySettings(),
+    await app.service('api::currency-pricing.currency-pricing').storySettings(),
     { INR: 4200, USD: 700, originalINR: 8400, originalUSD: 1400 },
   );
   const pinnedOrder = await payments.createOrder({
@@ -677,8 +687,11 @@ let app;
     assert.equal(quotedProviderOrders.at(-1).currency, currency);
   }
   await app
-    .documents('api::premium-pricing.premium-pricing')
-    .delete({ documentId: priceEntry.documentId });
+    .documents('api::currency-pricing.currency-pricing')
+    .delete({ documentId: inrPriceEntry.documentId });
+  await app
+    .documents('api::currency-pricing.currency-pricing')
+    .delete({ documentId: usdPriceEntry.documentId });
   const recovering = await service.create(user.id, 'IN', crypto.randomUUID());
   for (const file of files)
     await service.attach(recovering.documentId, user.id, file.id, null);

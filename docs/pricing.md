@@ -1,32 +1,26 @@
 # Celebration pricing
 
-Open **Content Manager → Collection Types → Currency pricing** and select the
-currency you want to edit. For Firefly Garden, `fireflyPrice` is the amount
-charged and `fireflyOriginalPrice` is the optional crossed-out amount.
-Enter major currency units with at most two decimal places. For example,
-`99` on the INR entry means ₹99 and `5` on the USD entry means US$5.
+Open **Content Manager → Collection Types → Currency pricing** (`currency-pricing`)
+and select the currency you want to edit (`INR`, `USD`, `GBP`, `EUR`, `PKR`,
+`PHP`, `IDR`, `MYR`, `SGD`). All celebration pricing is managed solely through
+this collection type (the legacy `Premium pricing` single type has been removed).
 
-When a Firefly current price is set on a currency entry, both Firefly fields
-on that entry take precedence. Leave its original field blank to hide the
-comparison. Existing entries can leave both new fields blank to keep their
-fallback prices. Visitors in a market without a configured Firefly price
-outside India use the USD price.
-
-The **Premium pricing** single type supplies these fallback fields.
-
-| Product/region | Current field | Default | Optional original field |
+| Product | Current field | Optional original field | Code fallback (if rows missing) |
 | --- | --- | --- | --- |
-| Standard Premium, India | `indiaPriceRupees` | 9 | `indiaOriginalPriceRupees` |
-| Standard Premium, other countries | `otherCountriesPriceUsd` | 1 | `otherCountriesOriginalPriceUsd` |
-| Birthday Story, India | `storyIndiaPriceRupees` | 36 | `storyIndiaOriginalPriceRupees` |
-| Birthday Story, other countries | `storyOtherCountriesPriceUsd` | 5 | `storyOtherCountriesOriginalPriceUsd` |
-| Firefly Garden, India | `fireflyGardenIndiaPriceRupees` | 99 | `fireflyGardenIndiaOriginalPriceRupees` |
-| Firefly Garden, other countries | `fireflyGardenOtherCountriesPriceUsd` | 5 | `fireflyGardenOtherCountriesOriginalPriceUsd` |
+| Legacy Standard | `standardPrice` | `standardOriginalPrice` | ₹9 (`INR`), US$1 (`USD`) |
+| Birthday Story | `storyPrice` | `storyOriginalPrice` | ₹36 (`INR`), US$5 (`USD`) |
+| Firefly Garden | `fireflyPrice` | `fireflyOriginalPrice` | ₹99 (`INR`), US$5 (`USD`) |
+
+Enter major currency units with at most two decimal places. For example,
+`99` on the `INR` entry means ₹99 and `5` on the `USD` entry means US$5.
+Leave any original field blank to hide the crossed-out comparison price.
+Visitors in a market without a configured currency row outside India fall back
+to the `USD` price.
 
 ## Firefly Garden and legacy purchases
 
-Firefly Garden defaults to ₹99 and US$5 when its currency and legacy fallback
-fields are unset.
+Firefly Garden defaults to ₹99 and US$5 when its currency-pricing fields are
+unset.
 An invalid stored price returns HTTP 503 when creating a new order. A pending
 order keeps its recorded amount and currency. A completed Firefly Garden has a
 paid page. Birthday Story PDF and video are separate entitlements.
@@ -99,14 +93,13 @@ publication, entitlements or expiry.
 1. Deploy the additive backend schema/service changes before the matching
    frontend and restart Strapi. Existing price records need no fabricated
    originals or order repricing.
-2. Enter the desired current and optional original amounts for each product
-   and region. The singleton has `draftAndPublish: false`: use **Save**, with
-   no separate Publish step.
-3. After saving Birthday Story or legacy Standard prices, the authenticated
-   `POST /api/revalidate` clears their public price cache, including any removed
-   comparison price. Use `x-revalidate-secret` matching the frontend's
-   `REVALIDATE_SECRET` and JSON `{"model":"premium-pricing"}`. Firefly Garden
-   prices are read on every request.
+2. Enter the desired current and optional original amounts on each
+   **Currency pricing** entry (`currency-pricing`). The collection has
+   `draftAndPublish: false`: use **Save**, with no separate Publish step.
+3. After saving prices, the authenticated `POST /api/revalidate` clears cached
+   public prices for Standard, Birthday Story, and Firefly Garden, including
+   any removed comparison price. Use `x-revalidate-secret` matching the
+   frontend's `REVALIDATE_SECRET` and JSON `{"model":"currency-pricing"}`.
 
 Backend access/order reads remain uncached and independent of this public
 cache. The [frontend setup](../../birthday-celebration/README-STRAPI-SETUP.md#standard-premium-and-birthday-story-pricing)

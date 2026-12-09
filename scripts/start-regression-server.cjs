@@ -25,7 +25,7 @@ function argumentsFrom(argv) {
 
 const UID = 'api::happy-birthday.happy-birthday';
 const PURCHASE_UID = 'api::celebration-purchase.celebration-purchase';
-const PRICING_UID = 'api::premium-pricing.premium-pricing';
+const PRICING_UID = 'api::currency-pricing.currency-pricing';
 const BLOG_UID = 'api::blog-article.blog-article';
 let app;
 let secureServer;
@@ -200,8 +200,10 @@ async function main() {
     users[name] = { id: user.id, email, password, displayName: user.displayName, role: roleType };
   }
   await app.documents(PRICING_UID).create({ data: {
-    indiaPriceRupees: 9, otherCountriesPriceUsd: 1,
-    storyIndiaPriceRupees: 36, storyOtherCountriesPriceUsd: 5,
+    currency: 'INR', standardPrice: 9, storyPrice: 36, fireflyPrice: 99,
+  } });
+  await app.documents(PRICING_UID).create({ data: {
+    currency: 'USD', standardPrice: 1, storyPrice: 5, fireflyPrice: 5,
   } });
   // Positive blog journeys must read real published content. A healthy empty
   // CMS response intentionally no longer falls back to bundled articles.
@@ -270,26 +272,41 @@ async function main() {
     }
     if (route === '/pricing' && ['GET', 'PATCH'].includes(ctx.method)) {
       if (mode !== 'mock') { ctx.status = 409; ctx.body = { error: 'Pricing controls are available only in mock mode' }; return; }
+      const currencies = ['INR', 'USD', 'GBP', 'EUR', 'PKR', 'PHP', 'IDR', 'MYR', 'SGD'];
       const fields = [
-        'indiaPriceRupees', 'otherCountriesPriceUsd', 'ukPriceGbp', 'europePriceEur', 'pakistanPricePkr',
-        'storyIndiaPriceRupees', 'storyOtherCountriesPriceUsd', 'storyUkPriceGbp', 'storyEuropePriceEur', 'storyPakistanPricePkr',
-        'indiaOriginalPriceRupees', 'otherCountriesOriginalPriceUsd', 'ukOriginalPriceGbp', 'europeOriginalPriceEur', 'pakistanOriginalPricePkr',
-        'storyIndiaOriginalPriceRupees', 'storyOtherCountriesOriginalPriceUsd', 'storyUkOriginalPriceGbp', 'storyEuropeOriginalPriceEur', 'storyPakistanOriginalPricePkr',
+        'standardPrice', 'standardOriginalPrice',
+        'storyPrice', 'storyOriginalPrice',
+        'fireflyPrice', 'fireflyOriginalPrice',
       ];
-      let pricing = await app.db.query(PRICING_UID).findOne({});
-      if (!pricing) { ctx.status = 404; ctx.body = { error: 'Regression pricing not found' }; return; }
+      const readAll = async () => {
+        const rows = await app.db.query(PRICING_UID).findMany({});
+        return Object.fromEntries(
+          rows.map((row) => [row.currency, Object.fromEntries(fields.map((field) => [field, row[field] ?? null]))]),
+        );
+      };
       if (ctx.method === 'PATCH') {
         if (!body || typeof body !== 'object' || Array.isArray(body) || !Object.keys(body).length ||
-            Object.keys(body).some(field => !fields.includes(field))) {
-          ctx.status = 400; ctx.body = { error: 'Choose only supported pricing fields' }; return;
+            Object.keys(body).some((currency) => !currencies.includes(currency))) {
+          ctx.status = 400; ctx.body = { error: 'Choose only supported currency-pricing entries' }; return;
         }
         try {
-          pricing = await app.documents(PRICING_UID).update({ documentId: pricing.documentId, data: body });
+          for (const [currency, patch] of Object.entries(body)) {
+            if (!patch || typeof patch !== 'object' || Array.isArray(patch) || !Object.keys(patch).length ||
+                Object.keys(patch).some((field) => !fields.includes(field))) {
+              ctx.status = 400; ctx.body = { error: 'Choose only supported pricing fields' }; return;
+            }
+            const existing = await app.db.query(PRICING_UID).findOne({ where: { currency } });
+            if (existing) {
+              await app.documents(PRICING_UID).update({ documentId: existing.documentId, data: patch });
+            } else {
+              await app.documents(PRICING_UID).create({ data: { currency, ...patch } });
+            }
+          }
         } catch {
           ctx.status = 400; ctx.body = { error: 'Invalid regression pricing' }; return;
         }
       }
-      ctx.body = { data: Object.fromEntries(fields.map(field => [field, pricing[field] ?? null])) };
+      ctx.body = { data: await readAll() };
       return;
     }
     if (route === '/pricing/availability' && ctx.method === 'POST') {

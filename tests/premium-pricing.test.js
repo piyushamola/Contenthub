@@ -2,11 +2,10 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const pricingFactory = require('../src/api/premium-pricing/services/premium-pricing');
-const purchaseFactory = require('../src/api/celebration-purchase/services/celebration-purchase');
 const currencyPricingFactory = require('../src/api/currency-pricing/services/currency-pricing');
+const purchaseFactory = require('../src/api/celebration-purchase/services/celebration-purchase');
 
-const PRICING_UID = 'api::premium-pricing.premium-pricing';
+const PRICING_UID = 'api::currency-pricing.currency-pricing';
 const PURCHASE_UID = 'api::celebration-purchase.celebration-purchase';
 const CELEBRATION_UID = 'api::happy-birthday.happy-birthday';
 
@@ -14,28 +13,28 @@ function fakeContentType(uid) {
   return { uid };
 }
 
-test('Strapi prices are converted from editable rupees and dollars to payment units', async () => {
-  let settings = null;
-  const pricing = pricingFactory({
+test('Currency pricing rows are converted from editable major units to payment minor units', async () => {
+  let rows = [];
+  const pricing = currencyPricingFactory({
     strapi: {
       contentType: fakeContentType,
-      db: { query: () => ({ findOne: async () => settings }) },
+      db: { query: () => ({ findMany: async () => rows }) },
     },
   });
 
   assert.deepEqual(await pricing.currentPrices(), { INR: 900, USD: 100, originalINR: null, originalUSD: null });
-  settings = { indiaPriceRupees: '18', otherCountriesPriceUsd: '5.50' };
+  rows = [
+    { currency: 'INR', standardPrice: '18', storyPrice: '45' },
+    { currency: 'USD', standardPrice: '5.50', storyPrice: '5' },
+  ];
   assert.deepEqual(await pricing.currentPrices(), { INR: 1800, USD: 550, originalINR: null, originalUSD: null });
-  settings = {
-    indiaPriceRupees: '18',
-    otherCountriesPriceUsd: '5.50',
-    ukPriceGbp: '3.99',
-    ukOriginalPriceGbp: '7.99',
-    europePriceEur: '4.50',
-    europeOriginalPriceEur: '9',
-    pakistanPricePkr: '60',
-    pakistanOriginalPricePkr: '150',
-  };
+  rows = [
+    { currency: 'INR', standardPrice: '18', storyPrice: '45' },
+    { currency: 'USD', standardPrice: '5.50', storyPrice: '5' },
+    { currency: 'GBP', standardPrice: '3.99', standardOriginalPrice: '7.99', storyPrice: '5' },
+    { currency: 'EUR', standardPrice: '4.50', standardOriginalPrice: '9', storyPrice: '5' },
+    { currency: 'PKR', standardPrice: '60', standardOriginalPrice: '150', storyPrice: '550' },
+  ];
   assert.deepEqual(await pricing.currentPrices(), {
     INR: 1800,
     USD: 550,
@@ -48,45 +47,55 @@ test('Strapi prices are converted from editable rupees and dollars to payment un
     originalEUR: 900,
     originalPKR: 15000,
   });
-  settings = { indiaPriceRupees: '18.001', otherCountriesPriceUsd: '5' };
+  rows = [{ currency: 'INR', standardPrice: '18.001', storyPrice: '45' }];
   await assert.rejects(pricing.currentPrices(), /at most two decimal places/);
 });
 
-test('Firefly Garden uses its own CMS prices and supports existing pricing rows', async () => {
-  let settings = null;
-  const pricing = pricingFactory({ strapi: {
-    contentType: fakeContentType,
-    db: { query: () => ({ findOne: async () => settings }) },
-  } });
+test('Firefly Garden uses currency-pricing rows and falls back safely when Firefly fields are unset', async () => {
+  let rows = [];
+  const pricing = currencyPricingFactory({
+    strapi: {
+      contentType: fakeContentType,
+      db: { query: () => ({ findMany: async () => rows }) },
+    },
+  });
   const defaults = { INR: 9900, USD: 500, originalINR: null, originalUSD: null };
   assert.deepEqual(await pricing.fireflySettings(), defaults);
-  settings = { storyIndiaPriceRupees: 36, storyOtherCountriesPriceUsd: 7, fireflyGardenIndiaPriceRupees: null };
+  rows = [
+    { currency: 'INR', standardPrice: 18, storyPrice: 36, fireflyPrice: null },
+    { currency: 'USD', standardPrice: 1, storyPrice: 7, fireflyPrice: null },
+  ];
   assert.deepEqual(await pricing.fireflySettings(), defaults);
-  settings.fireflyGardenIndiaPriceRupees = '104.25';
-  settings.fireflyGardenOtherCountriesPriceUsd = '7.49';
+  rows[0].fireflyPrice = '104.25';
+  rows[1].fireflyPrice = '7.49';
   assert.deepEqual(await pricing.fireflySettings(), { ...defaults, INR: 10425, USD: 749 });
   assert.deepEqual(await pricing.storySettings(), { ...defaults, INR: 3600, USD: 700 });
   for (const invalid of [0, '7.491', 21474836.48]) {
-    settings.fireflyGardenOtherCountriesPriceUsd = invalid;
+    rows[1].fireflyPrice = invalid;
     assert.equal(await pricing.fireflySettings(), null);
   }
 });
 
 for (const product of [
-  { label: 'Standard Premium', method: 'currentPrices', current: ['indiaPriceRupees', 'otherCountriesPriceUsd'], original: ['indiaOriginalPriceRupees', 'otherCountriesOriginalPriceUsd'] },
-  { label: 'Birthday Story', method: 'storySettings', current: ['storyIndiaPriceRupees', 'storyOtherCountriesPriceUsd'], original: ['storyIndiaOriginalPriceRupees', 'storyOtherCountriesOriginalPriceUsd'] },
-  { label: 'Firefly Garden', method: 'fireflySettings', current: ['fireflyGardenIndiaPriceRupees', 'fireflyGardenOtherCountriesPriceUsd'], original: ['fireflyGardenIndiaOriginalPriceRupees', 'fireflyGardenOtherCountriesOriginalPriceUsd'] },
+  { label: 'Standard Premium', method: 'currentPrices', currentField: 'standardPrice', originalField: 'standardOriginalPrice' },
+  { label: 'Birthday Story', method: 'storySettings', currentField: 'storyPrice', originalField: 'storyOriginalPrice' },
+  { label: 'Firefly Garden', method: 'fireflySettings', currentField: 'fireflyPrice', originalField: 'fireflyOriginalPrice' },
 ]) {
   test(`${product.label} originals are optional, validated display amounts for each currency`, async (t) => {
-    const settings = { [product.current[0]]: '18', [product.current[1]]: '5.50' };
-    const pricing = pricingFactory({ strapi: {
-      contentType: fakeContentType,
-      db: { query: () => ({ findOne: async () => settings }) },
-    } });
+    const rows = [
+      { currency: 'INR', standardPrice: '18', storyPrice: '18', fireflyPrice: '18' },
+      { currency: 'USD', standardPrice: '5.50', storyPrice: '5.50', fireflyPrice: '5.50' },
+    ];
+    const pricing = currencyPricingFactory({
+      strapi: {
+        contentType: fakeContentType,
+        db: { query: () => ({ findMany: async () => rows }) },
+      },
+    });
     const expected = { INR: 1800, USD: 550, originalINR: null, originalUSD: null };
     assert.deepEqual(await pricing[product.method](), expected);
-    settings[product.original[0]] = '36.25';
-    settings[product.original[1]] = 10;
+    rows[0][product.originalField] = '36.25';
+    rows[1][product.originalField] = 10;
     assert.deepEqual(await pricing[product.method](), { ...expected, originalINR: 3625, originalUSD: 1000 });
 
     for (const [index, currency, current] of [[0, 'INR', 18], [1, 'USD', 5.5]]) {
@@ -96,16 +105,18 @@ for (const product of [
         ['nonfinite', Infinity], ['NaN', NaN], ['boolean', true], ['object', {}],
         ['three decimal places', '99.999'], ['unsafe amount', Number.MAX_SAFE_INTEGER],
         ['equal to current', current], ['lower than current', current - 0.01],
-      ]) await t.test(`${currency}: ${label} hides the original without changing current prices`, async () => {
-        settings[product.original[index]] = value;
-        const result = await pricing[product.method]();
-        assert.equal(result[`original${currency}`], null);
-        assert.equal(result.INR, 1800);
-        assert.equal(result.USD, 550);
-      });
+      ]) {
+        await t.test(`${currency}: ${label} hides the original without changing current prices`, async () => {
+          rows[index][product.originalField] = value;
+          const result = await pricing[product.method]();
+          assert.equal(result[`original${currency}`], null);
+          assert.equal(result.INR, 1800);
+          assert.equal(result.USD, 550);
+        });
+      }
     }
-    settings[product.original[0]] = '50';
-    settings[product.current[0]] = '18.001';
+    rows[0][product.originalField] = '50';
+    rows[0][product.currentField] = '18.001';
     if (product.method === 'fireflySettings') assert.equal(await pricing.fireflySettings(), null);
     else await assert.rejects(pricing[product.method](), /at most two decimal places/, 'A valid original cannot rescue an invalid charged price');
   });
@@ -118,7 +129,10 @@ test('retired Standard Premium preserves recorded checkout prices and regional q
   process.env.RAZORPAY_KEY_SECRET = 'test_secret';
 
   try {
-    let settings = { indiaPriceRupees: '18', otherCountriesPriceUsd: '5', indiaOriginalPriceRupees: '99', otherCountriesOriginalPriceUsd: '12' };
+    let rows = [
+      { currency: 'INR', standardPrice: '18', standardOriginalPrice: '99', storyPrice: '45' },
+      { currency: 'USD', standardPrice: '5', standardOriginalPrice: '12', storyPrice: '5' },
+    ];
     const purchases = new Map();
     const celebration = {
       documentId: 'celebration-1',
@@ -129,10 +143,10 @@ test('retired Standard Premium preserves recorded checkout prices and regional q
       expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
       premiumUnlocked: false,
     };
-    const pricing = pricingFactory({
+    const pricing = currencyPricingFactory({
       strapi: {
         contentType: fakeContentType,
-        db: { query: () => ({ findOne: async () => settings }) },
+        db: { query: () => ({ findMany: async () => rows }) },
       },
     });
     const strapi = {
@@ -188,7 +202,10 @@ test('retired Standard Premium preserves recorded checkout prices and regional q
     assert.equal(first.amount, 1800);
     assert.equal(first.currency, 'INR');
 
-    settings = { indiaPriceRupees: '36', otherCountriesPriceUsd: '5', indiaOriginalPriceRupees: '72', otherCountriesOriginalPriceUsd: '10' };
+    rows = [
+      { currency: 'INR', standardPrice: '36', standardOriginalPrice: '72', storyPrice: '45' },
+      { currency: 'USD', standardPrice: '5', standardOriginalPrice: '10', storyPrice: '5' },
+    ];
     const existing = await purchase.createOrder({
       slug: celebration.customroute,
       purchaseId: firstId,
@@ -211,18 +228,13 @@ test('retired Standard Premium preserves recorded checkout prices and regional q
     assert.equal(international.amountPaise, 500);
     assert.equal(international.currency, 'USD');
 
-    settings = {
-      indiaPriceRupees: '36',
-      otherCountriesPriceUsd: '5',
-      ukPriceGbp: '3.99',
-      ukOriginalPriceGbp: '7.99',
-      europePriceEur: '4.49',
-      europeOriginalPriceEur: '8.99',
-      pakistanPricePkr: '60',
-      pakistanOriginalPricePkr: '150',
-      indiaOriginalPriceRupees: '72',
-      otherCountriesOriginalPriceUsd: '10',
-    };
+    rows = [
+      { currency: 'INR', standardPrice: '36', standardOriginalPrice: '72', storyPrice: '45' },
+      { currency: 'USD', standardPrice: '5', standardOriginalPrice: '10', storyPrice: '5' },
+      { currency: 'GBP', standardPrice: '3.99', standardOriginalPrice: '7.99', storyPrice: '5' },
+      { currency: 'EUR', standardPrice: '4.49', standardOriginalPrice: '8.99', storyPrice: '5' },
+      { currency: 'PKR', standardPrice: '60', standardOriginalPrice: '150', storyPrice: '550' },
+    ];
     celebration.country = 'GB';
     const ukQuote = await purchase.getAccess(celebration.customroute, 'US');
     assert.equal(ukQuote.amountPaise, 399);
@@ -261,7 +273,7 @@ test('retired Standard Premium preserves recorded checkout prices and regional q
       amountPaise: 449, currency: 'EUR',
     });
 
-    settings.europePriceEur = '6.49';
+    rows.find((row) => row.currency === 'EUR').standardPrice = '6.49';
     const retriedBulgarianOrder = await purchase.createOrder({
       slug: celebration.customroute, purchaseId: bulgarianPurchaseId,
       country: 'IN', ownerId: 42,
@@ -275,7 +287,7 @@ test('retired Standard Premium preserves recorded checkout prices and regional q
     assert.equal(previousIndianOrder.currency, 'INR');
     assert.equal(previousIndianOrder.amount, 1800, 'Mapping changes never rewrite existing payment attempts');
 
-    settings.europePriceEur = null;
+    rows = rows.filter((row) => row.currency !== 'EUR');
     const missingEuroQuote = await purchase.getAccess(celebration.customroute, 'BG');
     assert.equal(missingEuroQuote.currency, 'USD');
     assert.equal(missingEuroQuote.amountPaise, 500);
@@ -288,7 +300,7 @@ test('retired Standard Premium preserves recorded checkout prices and regional q
   }
 });
 
-test('currency-pricing collection rows override and extend Standard and Story prices for PH, ID, MY, and SG', async () => {
+test('currency-pricing collection rows extend Standard and Story prices for PH, ID, MY, and SG', async () => {
   const currencyRows = [
     { currency: 'INR', standardPrice: '18', standardOriginalPrice: '49', storyPrice: '45', storyOriginalPrice: '99' },
     { currency: 'USD', standardPrice: '1', standardOriginalPrice: '3', storyPrice: '2.99', storyOriginalPrice: '7' },
@@ -297,15 +309,13 @@ test('currency-pricing collection rows override and extend Standard and Story pr
     { currency: 'MYR', standardPrice: '4', standardOriginalPrice: '12', storyPrice: '8', storyOriginalPrice: '19' },
     { currency: 'SGD', standardPrice: '1.99', standardOriginalPrice: '5', storyPrice: '3.99', storyOriginalPrice: '9' },
   ];
-  const pricing = pricingFactory({
+  const pricing = currencyPricingFactory({
     strapi: {
       contentType: fakeContentType,
       db: {
         query: (uid) => {
-          if (uid === 'api::currency-pricing.currency-pricing') {
-            return { findMany: async () => currencyRows };
-          }
-          return { findOne: async () => null };
+          assert.equal(uid, PRICING_UID);
+          return { findMany: async () => currencyRows };
         },
       },
     },
@@ -343,36 +353,31 @@ test('currency-pricing collection rows override and extend Standard and Story pr
   });
 });
 
-test('currency-pricing Firefly amounts override the old settings only for configured currencies', async () => {
-  const legacy = { fireflyGardenIndiaPriceRupees: 99, fireflyGardenIndiaOriginalPriceRupees: 149,
-    fireflyGardenOtherCountriesPriceUsd: 5, fireflyGardenOtherCountriesOriginalPriceUsd: 8 };
+test('currency-pricing Firefly amounts fall back to INR/USD defaults only when unset', async () => {
   const rows = [
     { currency: 'INR', standardPrice: 18, storyPrice: 45, fireflyPrice: '109.25', fireflyOriginalPrice: '159' },
     { currency: 'USD', standardPrice: 1, storyPrice: 3, fireflyPrice: null, fireflyOriginalPrice: null },
     { currency: 'GBP', standardPrice: 1, storyPrice: 2.49, fireflyPrice: 3.99, fireflyOriginalPrice: 7.99 },
     { currency: 'SGD', standardPrice: 1.99, storyPrice: 3.99, fireflyOriginalPrice: 12 },
   ];
-  const pricing = pricingFactory({ strapi: {
-    contentType: fakeContentType,
-    db: { query: uid => uid === 'api::currency-pricing.currency-pricing'
-      ? { findMany: async () => rows }
-      : { findOne: async () => legacy } },
-  } });
+  const pricing = currencyPricingFactory({
+    strapi: {
+      contentType: fakeContentType,
+      db: { query: () => ({ findMany: async () => rows }) },
+    },
+  });
   const expected = {
     INR: 10925, originalINR: 15900,
-    USD: 500, originalUSD: 800,
+    USD: 500, originalUSD: null,
     GBP: 399, originalGBP: 799,
   };
   assert.deepEqual(await pricing.fireflySettings(), expected);
-  legacy.fireflyGardenIndiaPriceRupees = 0;
-  assert.deepEqual(await pricing.fireflySettings(), expected);
-  legacy.fireflyGardenIndiaPriceRupees = 99;
   for (const invalidOriginal of [null, 109.25, 109, 199.999]) {
     rows[0].fireflyOriginalPrice = invalidOriginal;
     assert.deepEqual(await pricing.fireflySettings(), { ...expected, originalINR: null });
   }
   rows[0].fireflyPrice = '';
-  assert.deepEqual(await pricing.fireflySettings(), { ...expected, INR: 9900, originalINR: 14900 });
+  assert.deepEqual(await pricing.fireflySettings(), { ...expected, INR: 9900, originalINR: null });
   for (const invalidCurrent of [0, '109.251', 21474836.48]) {
     rows[0].fireflyPrice = invalidCurrent;
     assert.equal(await pricing.fireflySettings(), null);
