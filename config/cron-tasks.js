@@ -28,4 +28,18 @@ module.exports = {
       tz: 'UTC',
     },
   },
+  reconcilePendingPayments: {
+    task: async ({ strapi }) => {
+      const result = await strapi
+        .service('api::celebration-purchase.celebration-purchase')
+        .reconcilePending();
+
+      if (result.failed > 0) {
+        throw new Error(
+          `Payment reconciliation finished with ${result.failed} failed item(s)`
+        );
+      }
+    },
+    options: { rule: '0 */10 * * * *', tz: 'UTC' },
+  },
 };
