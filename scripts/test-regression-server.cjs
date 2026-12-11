@@ -137,7 +137,10 @@ async function main() {
     const purchaseId = crypto.randomUUID();
     const ownerId = ready.users.creator.id;
     const post = (route, data) => request(route, { method: 'POST', token, data });
-    assert.equal((await post('/api/celebration-payments/orders', { slug, purchaseId, country: 'IN', ownerId })).status, 410);
+    const stdOrder = await post('/api/celebration-payments/orders', { slug, purchaseId: crypto.randomUUID(), country: 'IN', ownerId });
+    assert.equal(stdOrder.status, 200);
+    assert.equal(stdOrder.data.amount, 900);
+    assert.equal(stdOrder.data.currency, 'INR');
 
     const gardenSlug = `garden-smoke-${crypto.randomUUID()}`;
     const draft = await post('/api/birthday-stories', { ownerId, country: 'IN', storyPresentation: 'firefly-garden', creationId: crypto.randomUUID() });

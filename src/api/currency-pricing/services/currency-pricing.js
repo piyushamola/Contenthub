@@ -11,15 +11,15 @@ const DEFAULT_STORY_PRICES = Object.freeze({ INR: 3600, USD: 500, originalINR: n
 const DEFAULT_FIREFLY_PRICES = Object.freeze({ INR: 9900, USD: 500, originalINR: null, originalUSD: null });
 
 const DEFAULT_PPP_CURRENCY_PRICES = Object.freeze([
-  { currency: 'INR', standardPrice: 18, standardOriginalPrice: 27, storyPrice: 45, storyOriginalPrice: 68, fireflyPrice: 99, fireflyOriginalPrice: 149 },
-  { currency: 'PKR', standardPrice: 60, standardOriginalPrice: 90, storyPrice: 550, storyOriginalPrice: 825, fireflyPrice: 750, fireflyOriginalPrice: 1125 },
-  { currency: 'PHP', standardPrice: 49, standardOriginalPrice: 74, storyPrice: 119, storyOriginalPrice: 179, fireflyPrice: 174, fireflyOriginalPrice: 261 },
-  { currency: 'IDR', standardPrice: 15000, standardOriginalPrice: 22500, storyPrice: 32000, storyOriginalPrice: 48000, fireflyPrice: 50000, fireflyOriginalPrice: 75000 },
-  { currency: 'MYR', standardPrice: 4, standardOriginalPrice: 6, storyPrice: 9, storyOriginalPrice: 13.5, fireflyPrice: 11.2, fireflyOriginalPrice: 16.8 },
-  { currency: 'SGD', standardPrice: 1.99, standardOriginalPrice: 2.99, storyPrice: 2.7, storyOriginalPrice: 4.05, fireflyPrice: 3.5, fireflyOriginalPrice: 5.25 },
-  { currency: 'GBP', standardPrice: 0.99, standardOriginalPrice: 1.49, storyPrice: 1.59, storyOriginalPrice: 2.39, fireflyPrice: 2.1, fireflyOriginalPrice: 3.15 },
-  { currency: 'EUR', standardPrice: 0.99, standardOriginalPrice: 1.49, storyPrice: 2.99, storyOriginalPrice: 4.49, fireflyPrice: 5, fireflyOriginalPrice: 7.5 },
-  { currency: 'USD', standardPrice: 1, standardOriginalPrice: 1.5, storyPrice: 2.99, storyOriginalPrice: 4.49, fireflyPrice: 5, fireflyOriginalPrice: 7.5 },
+  { currency: 'INR', standardPrice: 27, standardOriginalPrice: 43, storyPrice: 54, storyOriginalPrice: 86, fireflyPrice: 99, fireflyOriginalPrice: 158 },
+  { currency: 'PKR', standardPrice: 480, standardOriginalPrice: 768, storyPrice: 600, storyOriginalPrice: 960, fireflyPrice: 750, fireflyOriginalPrice: 1200 },
+  { currency: 'PHP', standardPrice: 110, standardOriginalPrice: 176, storyPrice: 140, storyOriginalPrice: 224, fireflyPrice: 175, fireflyOriginalPrice: 280 },
+  { currency: 'IDR', standardPrice: 32000, standardOriginalPrice: 51200, storyPrice: 40000, storyOriginalPrice: 64000, fireflyPrice: 50000, fireflyOriginalPrice: 80000 },
+  { currency: 'MYR', standardPrice: 7.2, standardOriginalPrice: 11.52, storyPrice: 9, storyOriginalPrice: 14.4, fireflyPrice: 11.2, fireflyOriginalPrice: 17.92 },
+  { currency: 'SGD', standardPrice: 2.25, standardOriginalPrice: 3.6, storyPrice: 2.8, storyOriginalPrice: 4.48, fireflyPrice: 3.5, fireflyOriginalPrice: 5.6 },
+  { currency: 'GBP', standardPrice: 1.35, standardOriginalPrice: 2.16, storyPrice: 1.65, storyOriginalPrice: 2.64, fireflyPrice: 2.1, fireflyOriginalPrice: 3.36 },
+  { currency: 'EUR', standardPrice: 2, standardOriginalPrice: 3.2, storyPrice: 3, storyOriginalPrice: 4.8, fireflyPrice: 5, fireflyOriginalPrice: 8 },
+  { currency: 'USD', standardPrice: 2, standardOriginalPrice: 3.2, storyPrice: 3, storyOriginalPrice: 4.8, fireflyPrice: 5, fireflyOriginalPrice: 8 },
 ]);
 
 function toMinorUnits(value, label) {

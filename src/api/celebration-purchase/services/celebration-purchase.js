@@ -168,12 +168,12 @@ module.exports = createCoreService(PURCHASE_UID, ({ strapi }) => ({
 
   fallbackPricesFor(celebration) {
     if (celebration.journeyType !== 'story') {
-      return { INR: 1800, USD: 225, GBP: 199, EUR: 249, PKR: 6000, PHP: 4900, IDR: 1500000, MYR: 400, SGD: 199 };
+      return { INR: 2700, USD: 200, GBP: 135, EUR: 200, PKR: 48000, PHP: 11000, IDR: 3200000, MYR: 720, SGD: 225 };
     }
     if (celebration.storyPresentation === FIREFLY_GARDEN) {
-      return { INR: 9900, USD: 500, GBP: 210, EUR: 500, PKR: 75000, PHP: 17400, IDR: 5000000, MYR: 1120, SGD: 350 };
+      return { INR: 9900, USD: 500, GBP: 210, EUR: 500, PKR: 75000, PHP: 17500, IDR: 5000000, MYR: 1120, SGD: 350 };
     }
-    return { INR: 4500, USD: 500, GBP: 399, EUR: 449, PKR: 15000, PHP: 9900, IDR: 2900000, MYR: 800, SGD: 399 };
+    return { INR: 5400, USD: 300, GBP: 165, EUR: 300, PKR: 60000, PHP: 14000, IDR: 4000000, MYR: 900, SGD: 280 };
   },
 
   async getAccess(slug, fallbackCountry) {
@@ -248,12 +248,61 @@ module.exports = createCoreService(PURCHASE_UID, ({ strapi }) => ({
       throw new Error(existing.productType === 'story' ? 'Checkout is already being prepared. Please try again in a moment' : 'This payment attempt cannot be reused');
     }
 
-    if (celebration.journeyType !== 'story') {
-      const error = new Error('Standard Premium checkout has ended');
-      error.code = 'STANDARD_PREMIUM_RETIRED';
-      throw error;
-    }
     const prices = (await this.pricesFor(celebration).catch(() => null)) || this.fallbackPricesFor(celebration);
+    const offer = offerForCountry(billingCountry(celebration, country), prices);
+    const receipt = `whb_${purchaseId.replace(/-/g, '').slice(0, 28)}`;
+
+    if (celebration.journeyType !== 'story') {
+      await strapi.db.query(PURCHASE_UID).create({
+        data: {
+          purchaseId,
+          celebrationDocumentId: celebration.documentId,
+          celebrationSlug: celebration.customroute,
+          receipt,
+          productType: 'premium',
+          amountPaise: offer.amountPaise,
+          currency: offer.currency,
+          status: 'creating',
+          owner: normalizedOwnerId,
+        },
+      });
+      try {
+        const order = await this.razorpay('/orders', {
+          method: 'POST',
+          body: JSON.stringify({
+            amount: offer.amountPaise,
+            currency: offer.currency,
+            receipt,
+            notes: {
+              product: 'standard_video_v1',
+              celebration_id: celebration.documentId,
+            },
+          }),
+        });
+        const savedOrder = await strapi.db.query(PURCHASE_UID).updateMany({
+          where: { purchaseId, status: 'creating' },
+          data: {
+            razorpayOrderId: order.id,
+            providerStatus: order.status,
+            status: 'created',
+          },
+        });
+        if (!savedOrder.count) throw new Error('This checkout was replaced. Please try again');
+        return {
+          purchaseId,
+          orderId: order.id,
+          keyId: this.credentials.keyId,
+          amount: offer.amountPaise,
+          currency: offer.currency,
+        };
+      } catch (error) {
+        await strapi.db.query(PURCHASE_UID).update({
+          where: { purchaseId },
+          data: { status: 'failed', failureReason: safeMessage(error) },
+        });
+        throw error;
+      }
+    }
 
     // Only new orders use the latest Strapi price. A Razorpay order that
     // already exists keeps the amount recorded when it was created.
@@ -262,8 +311,6 @@ module.exports = createCoreService(PURCHASE_UID, ({ strapi }) => ({
     const storyDraft = await stories.owned(celebration.documentId, normalizedOwnerId);
     assertStoryCheckoutSchedule(storyDraft);
     const storySnapshot = await stories.snapshot(storyDraft);
-    const offer = offerForCountry(billingCountry(celebration, country), prices);
-    const receipt = `whb_${purchaseId.replace(/-/g, '').slice(0, 28)}`;
     try { await strapi.db.query(PURCHASE_UID).create({
       data: {
         purchaseId,

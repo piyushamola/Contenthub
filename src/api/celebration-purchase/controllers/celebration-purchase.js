@@ -55,7 +55,6 @@ module.exports = createCoreController(UID, ({ strapi }) => ({
       // (derived from its own verified session) and the service persists it.
       ctx.body = await strapi.service(UID).createOrder(ctx.request.body || {});
     } catch (error) {
-      if (error.code === 'STANDARD_PREMIUM_RETIRED') ctx.throw(410, error.message);
       if (error.code === 'FIREFLY_PRICE_UNAVAILABLE') ctx.throw(503, error.message);
       strapi.log.error(`Create celebration order failed: ${message(error)}`);
       return ctx.badRequest(message(error));

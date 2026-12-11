@@ -215,9 +215,6 @@ module.exports = async function checkHttpContracts(app, user, celebration) {
     token: serverToken.accessKey, method: 'POST',
     body: { slug: celebration.customroute, purchaseId, country: 'IN', ownerId: user.id },
   });
-  const retired = await order(legacyPurchaseId);
-  assert.equal(retired.status, 410);
-  assert.equal(await purchases.count({ where: { purchaseId: legacyPurchaseId } }), 0);
   await purchases.create({ data: {
     purchaseId: legacyPurchaseId, celebrationDocumentId: celebration.documentId,
     celebrationSlug: celebration.customroute, receipt: legacyPurchaseId, razorpayOrderId: 'order_http_legacy_standard',

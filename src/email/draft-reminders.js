@@ -1,0 +1,269 @@
+'use strict';
+
+const { REPLY_TO } = require('./settings');
+const { UID: DELIVERY_UID } = require('./celebration-delivery');
+
+const CELEBRATION_UID = 'api::happy-birthday.happy-birthday';
+const FIREFLY_GARDEN = 'firefly-garden';
+const MIN_AGE_MS = 2 * 60 * 60 * 1000; // Wait 2 hours so we never email someone mid-edit
+const MAX_AGE_MS = 72 * 60 * 60 * 1000; // Only remind recent high-intent drafts (last 3 days)
+const DEFAULT_MAX_PER_RUN = 100;
+
+const SITE_ORIGIN = (
+  process.env.FRONTEND_URL ||
+  (process.env.NODE_ENV === 'production'
+    ? 'https://www.wishhappybdayto.me'
+    : 'http://localhost:3000')
+).replace(/\/$/, '');
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const BLOCKED_EMAIL_DOMAINS = new Set(['example.com', 'example.org', 'example.net', 'example.test', 'example.invalid', 'invalid', 'localhost']);
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getEmailService(strapi) {
+  return (
+    strapi.plugin?.('email')?.service('email') ||
+    strapi.plugins?.email?.services?.email
+  );
+}
+
+function resolveRecipientEmail(draft) {
+  const candidates = [draft?.owner?.email, draft?.hostemail];
+  for (const raw of candidates) {
+    const email = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+    if (!EMAIL_PATTERN.test(email)) continue;
+    const domain = email.split('@')[1];
+    if (!domain || BLOCKED_EMAIL_DOMAINS.has(domain) || domain.endsWith('.invalid') || domain.endsWith('.test')) {
+      continue;
+    }
+    return email;
+  }
+  return null;
+}
+
+function cleanDisplayName(value) {
+  const name = typeof value === 'string' ? value.trim() : '';
+  if (!name || /^(birthday star|draft|untitled|friend)$/i.test(name)) return '';
+  return name.slice(0, 80);
+}
+
+function isHighIntentDraft(draft, nowMs) {
+  if (!draft || !draft.documentId) return false;
+  if (draft.journeyType !== 'story') return false;
+  if (draft.publishedAt || draft.premiumUnlocked || draft.storyFirstPublishedAt || draft.storyExpiredAt || draft.erasureRequestedAt) {
+    return false;
+  }
+  const isFirefly = draft.storyPresentation === FIREFLY_GARDEN;
+  const revision = Number(draft.storyRevision || 0);
+  if (isFirefly ? revision < 1 : revision < 2) return false;
+
+  const activityMs = Date.parse(draft.updatedAt || draft.createdAt || '');
+  if (!Number.isFinite(activityMs)) return false;
+  const ageMs = nowMs - activityMs;
+  return ageMs >= MIN_AGE_MS && ageMs <= MAX_AGE_MS;
+}
+
+function buildReminderEmail(draft, siteOrigin = SITE_ORIGIN) {
+  const isFirefly = draft.storyPresentation === FIREFLY_GARDEN;
+  const productName = isFirefly ? '3D Firefly Garden' : 'Birthday Story';
+  const personName = cleanDisplayName(draft.personname || draft.storyContent?.forName);
+  const hostName = cleanDisplayName(draft.hostname || draft.storyContent?.hostName || draft.owner?.username) || 'there';
+
+  const resumeUrl = isFirefly
+    ? `${siteOrigin}/create/firefly-garden?draft=${encodeURIComponent(draft.documentId)}`
+    : `${siteOrigin}/create?journey=story&draft=${encodeURIComponent(draft.documentId)}`;
+  const demoUrl = isFirefly ? `${siteOrigin}/elena` : `${siteOrigin}/matt`;
+  const dashboardUrl = `${siteOrigin}/dashboard`;
+
+  const subject = personName
+    ? isFirefly
+      ? `Complete your 3D Firefly Garden for ${personName} ✨`
+      : `Complete your Birthday Story for ${personName} 🎂`
+    : isFirefly
+      ? 'Your 3D Firefly Garden draft is waiting ✨'
+      : 'Your Birthday Story draft is almost ready 🎂';
+
+  const safeHost = escapeHtml(hostName);
+  const safePerson = escapeHtml(personName);
+  const introLine = personName
+    ? `Your ${productName} draft for ${personName} is saved and waiting for you.`
+    : `Your ${productName} draft is saved and waiting for you.`;
+  const highlightLine = isFirefly
+    ? 'Finish adding your memories and launch them onto a magical 3D birthday island with glowing sky lanterns, fireworks, and a hot-air balloon ride.'
+    : 'Finish your interactive chapters, personal letter, and surprise reveal — and publish a 7-day birthday link complete with downloadable MP4 video and PDF memory book.';
+
+  const text = [
+    `Hi ${hostName},`,
+    '',
+    introLine,
+    highlightLine,
+    '',
+    `Complete your ${productName}: ${resumeUrl}`,
+    `See how a finished ${productName} looks (live demo): ${demoUrl}`,
+    `Open your dashboard: ${dashboardUrl}`,
+    '',
+    'Your uploaded photos and messages are safely saved — you can pick up right where you left off in under 2 minutes.',
+    '',
+    'With love,',
+    'WishHappyBday',
+  ].join('\n');
+
+  const accent = isFirefly ? '#165b63' : '#7629bb';
+  const html = `<!doctype html><html><body style="margin:0;padding:32px 16px;background:#f8f3ff;font-family:Arial,sans-serif;color:#302146">
+<table role="presentation" style="width:100%;max-width:560px;margin:auto;border-collapse:collapse;background:#fff;border-radius:20px;overflow:hidden;box-shadow:0 8px 30px rgba(48,33,70,0.08)">
+<tr><td style="padding:26px 36px;background:${accent};color:#fff;font-size:21px;font-weight:700">${isFirefly ? '✨' : '🎂'} WishHappyBday</td></tr>
+<tr><td style="padding:34px 36px">
+<p style="margin:0 0 14px;font-size:17px">Hi ${safeHost},</p>
+<h1 style="margin:0 0 14px;font-size:26px;line-height:1.22">Your ${escapeHtml(productName)}${safePerson ? ` for ${safePerson}` : ''} is almost ready!</h1>
+<p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#4a3d5c">${escapeHtml(highlightLine)}</p>
+<p style="margin:0 0 24px;font-size:14px;line-height:1.55;color:#62546d">Everything you already added is safely saved in your dashboard — pick up right where you left off in under 2 minutes.</p>
+<p style="margin:0 0 18px"><a href="${resumeUrl}" style="display:inline-block;padding:14px 26px;background:${accent};color:#fff;text-decoration:none;border-radius:999px;font-weight:700;font-size:15px">Complete your ${escapeHtml(productName)} →</a></p>
+<table role="presentation" style="width:100%;margin:22px 0;border-collapse:collapse;background:#faf6ff;border:1px solid #eadcf8;border-radius:14px">
+<tr><td style="padding:16px 20px">
+<p style="margin:0 0 6px;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:${accent}">Curious how the finished surprise looks?</p>
+<p style="margin:0 0 10px;font-size:14px;line-height:1.5;color:#4a3d5c">Preview a live ${escapeHtml(productName)} demo to see what the birthday person experiences:</p>
+<a href="${demoUrl}" style="color:${accent};font-weight:700;font-size:14px;text-decoration:underline">See live ${escapeHtml(productName)} demo (${escapeHtml(demoUrl.replace(/^https?:\/\//, ''))}) →</a>
+</td></tr>
+</table>
+<p style="margin:18px 0 0;font-size:13px;line-height:1.6;color:#736682">You can also manage or delete your saved drafts anytime from your <a href="${dashboardUrl}" style="color:${accent}">dashboard</a>.</p>
+<p style="margin:24px 0 0;font-size:15px">With love,<br>WishHappyBday</p>
+</td></tr></table></body></html>`;
+
+  return { subject, text, html, resumeUrl, demoUrl };
+}
+
+async function claimReminder(strapi, deliveryKey) {
+  const deliveries = strapi.db.query(DELIVERY_UID);
+  if (await deliveries.findOne({ where: { celebrationDocumentId: deliveryKey } })) return null;
+  try {
+    return await deliveries.create({
+      data: { celebrationDocumentId: deliveryKey, deliveryStatus: 'claimed' },
+    });
+  } catch (error) {
+    if (await deliveries.findOne({ where: { celebrationDocumentId: deliveryKey } })) return null;
+    throw error;
+  }
+}
+
+async function sendHighIntentDraftReminders(strapi, options = {}) {
+  const nowMs = options.now ?? Date.now();
+  const maxPerRun = options.maxPerRun ?? DEFAULT_MAX_PER_RUN;
+  const emailService = getEmailService(strapi);
+  if (!emailService) {
+    strapi.log?.warn?.('Draft reminder job skipped: email plugin service is unavailable.');
+    return { scanned: 0, eligible: 0, sent: 0, skipped: 0, failed: 0 };
+  }
+
+  const windowStartIso = new Date(nowMs - MAX_AGE_MS).toISOString();
+  const windowEndIso = new Date(nowMs - MIN_AGE_MS).toISOString();
+
+  const drafts = await strapi.db.query(CELEBRATION_UID).findMany({
+    where: {
+      journeyType: 'story',
+      publishedAt: { $null: true },
+      premiumUnlocked: { $ne: true },
+      storyFirstPublishedAt: { $null: true },
+      storyExpiredAt: { $null: true },
+      erasureRequestedAt: { $null: true },
+      updatedAt: { $gte: windowStartIso, $lte: windowEndIso },
+    },
+    select: [
+      'id',
+      'documentId',
+      'journeyType',
+      'storyPresentation',
+      'personname',
+      'hostname',
+      'hostemail',
+      'storyRevision',
+      'storyContent',
+      'createdAt',
+      'updatedAt',
+      'publishedAt',
+      'premiumUnlocked',
+      'storyFirstPublishedAt',
+      'storyExpiredAt',
+      'erasureRequestedAt',
+    ],
+    populate: { owner: { select: ['id', 'email', 'username'] } },
+    orderBy: [{ storyRevision: 'desc' }, { updatedAt: 'desc' }],
+    limit: 500,
+  });
+
+  const stats = { scanned: drafts.length, eligible: 0, sent: 0, skipped: 0, failed: 0 };
+  const emailedUsersThisRun = new Set();
+
+  for (const draft of drafts) {
+    if (stats.sent >= maxPerRun) break;
+    if (!isHighIntentDraft(draft, nowMs)) {
+      stats.skipped++;
+      continue;
+    }
+
+    const to = resolveRecipientEmail(draft);
+    if (!to || emailedUsersThisRun.has(to)) {
+      stats.skipped++;
+      continue;
+    }
+
+    // Also skip if a published row exists for the same documentId (Strapi v5 draft+published dual rows)
+    const publishedPeer = await strapi.db.query(CELEBRATION_UID).findOne({
+      where: { documentId: draft.documentId, publishedAt: { $notNull: true } },
+      select: ['id'],
+    });
+    if (publishedPeer) {
+      stats.skipped++;
+      continue;
+    }
+
+    stats.eligible++;
+    const deliveryKey = `draft-reminder:${draft.documentId}`;
+    const claim = await claimReminder(strapi, deliveryKey);
+    if (!claim) {
+      stats.skipped++;
+      continue;
+    }
+
+    const message = buildReminderEmail(draft, options.siteOrigin || SITE_ORIGIN);
+    try {
+      await emailService.send({
+        to,
+        replyTo: REPLY_TO,
+        subject: message.subject,
+        text: message.text,
+        html: message.html,
+      });
+      await strapi.db.query(DELIVERY_UID).update({
+        where: { id: claim.id },
+        data: { deliveryStatus: 'sent', sentAt: new Date(nowMs).toISOString() },
+      });
+      emailedUsersThisRun.add(to);
+      stats.sent++;
+    } catch (error) {
+      await strapi.db.query(DELIVERY_UID).update({
+        where: { id: claim.id },
+        data: { deliveryStatus: 'failed' },
+      });
+      stats.failed++;
+      strapi.log?.error?.(`High-intent draft reminder email failed for "${draft.documentId}":`, error);
+    }
+  }
+
+  strapi.log?.info?.(`High-intent draft reminders complete: ${JSON.stringify(stats)}`);
+  return stats;
+}
+
+module.exports = {
+  sendHighIntentDraftReminders,
+  buildReminderEmail,
+  isHighIntentDraft,
+  resolveRecipientEmail,
+};

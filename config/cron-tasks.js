@@ -28,4 +28,14 @@ module.exports = {
       tz: 'UTC',
     },
   },
+  sendHighIntentDraftReminders: {
+    task: async ({ strapi }) => {
+      await require('../src/email/draft-reminders').sendHighIntentDraftReminders(strapi);
+    },
+    options: {
+      // Daily at 11:00 PM IST (17:30 UTC; IST has no DST).
+      rule: '0 30 17 * * *',
+      tz: 'UTC',
+    },
+  },
 };

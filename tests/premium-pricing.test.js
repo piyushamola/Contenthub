@@ -122,7 +122,7 @@ for (const product of [
   });
 }
 
-test('retired Standard Premium preserves recorded checkout prices and regional quote compatibility', async () => {
+test('Standard video download checkout uses current currency-pricing and preserves existing order amounts', async () => {
   const previousKeyId = process.env.RAZORPAY_KEY_ID;
   const previousKeySecret = process.env.RAZORPAY_KEY_SECRET;
   process.env.RAZORPAY_KEY_ID = 'test_key';
@@ -183,7 +183,11 @@ test('retired Standard Premium preserves recorded checkout prices and regional q
       },
     };
     const purchase = purchaseFactory({ strapi });
-    purchase.razorpay = async () => assert.fail('Retired checkout must not contact the provider');
+    purchase.razorpay = async (endpoint, init) => {
+      assert.equal(endpoint, '/orders');
+      const body = JSON.parse(init.body);
+      return { id: `order_new_${body.amount}`, status: 'created' };
+    };
 
     const firstId = '00000000-0000-4000-8000-000000000001';
     purchases.set(firstId, {
@@ -215,13 +219,15 @@ test('retired Standard Premium preserves recorded checkout prices and regional q
     assert.equal(existing.amount, 1800);
     const newQuote = await purchase.getAccess(celebration.customroute, 'US');
     assert.equal(newQuote.amountPaise, 3600);
-    await assert.rejects(() => purchase.createOrder({
+    const secondOrder = await purchase.createOrder({
       slug: celebration.customroute,
       purchaseId: '00000000-0000-4000-8000-000000000002',
       country: 'US',
       ownerId: 42,
-    }), { code: 'STANDARD_PREMIUM_RETIRED' });
-    assert.equal(purchases.size, 1);
+    });
+    assert.equal(secondOrder.amount, 3600);
+    assert.equal(secondOrder.currency, 'INR');
+    assert.equal(purchases.size, 2);
 
     celebration.country = 'US';
     const international = await purchase.getAccess(celebration.customroute, 'IN');
@@ -384,7 +390,7 @@ test('currency-pricing Firefly amounts fall back to INR/USD defaults only when u
   }
 });
 
-test('default PPP currency rows set every original price to 50% more than the current price', () => {
+test('default PPP currency rows set every original price to 60% more than the current price', () => {
   const service = currencyPricingFactory({ strapi: { contentType: fakeContentType } });
   const rows = service.getDefaultPppRows();
   assert.equal(rows.length, 9);
@@ -396,11 +402,11 @@ test('default PPP currency rows set every original price to 50% more than the cu
     ]) {
       const current = row[currentKey];
       const original = row[originalKey];
-      const expectedMin = Math.floor(current * 1.5 * 100) / 100;
-      const expectedMax = Math.ceil(current * 1.5);
+      const expectedMin = Math.floor(current * 1.6);
+      const expectedMax = Math.ceil(current * 1.6 * 100) / 100;
       assert.ok(
         original >= expectedMin && original <= expectedMax,
-        `${row.currency} ${originalKey} (${original}) should be 1.5x ${currentKey} (${current})`,
+        `${row.currency} ${originalKey} (${original}) should be ~1.6x ${currentKey} (${current})`,
       );
     }
   }
