@@ -10,6 +10,15 @@ test('production email uses the Brevo SMTP provider', () => {
   assert.equal(email.config.providerOptions.auth.pass, 'k');
 });
 
+test('SMTP_* variables override the provider host and credentials (e.g. AWS SES)', () => {
+  const vars = { SMTP_HOST: 'email-smtp.us-east-1.amazonaws.com', SMTP_USER: 'ses-u', SMTP_PASS: 'ses-p' };
+  const env = (key, fallback) => vars[key] ?? fallback;
+  const { email } = require('../config/env/production/plugins')({ env });
+  assert.equal(email.config.providerOptions.host, vars.SMTP_HOST);
+  assert.equal(email.config.providerOptions.auth.user, 'ses-u');
+  assert.equal(email.config.providerOptions.auth.pass, 'ses-p');
+});
+
 test('payment reconciliation cron fails loudly when items fail', async () => {
   const { reconcilePendingPayments } = require('../config/cron-tasks');
   const run = (result) => reconcilePendingPayments.task({

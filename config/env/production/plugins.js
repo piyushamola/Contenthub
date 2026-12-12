@@ -3,12 +3,12 @@ module.exports = ({ env }) => ({
     config: {
       provider: "@strapi/provider-email-nodemailer",
       providerOptions: {
-        host: "smtp-relay.brevo.com",
-        port: 587,
+        host: env("SMTP_HOST", "smtp-relay.brevo.com"),
+        port: Number(env("SMTP_PORT", 587)),
         secure: false, // STARTTLS on 587
         auth: {
-          user: env("BREVO_SMTP_USER"),
-          pass: env("BREVO_SMTP_KEY"),
+          user: env("SMTP_USER", env("BREVO_SMTP_USER")),
+          pass: env("SMTP_PASS", env("BREVO_SMTP_KEY")),
         },
       },
       settings: {
