@@ -1,11 +1,14 @@
 'use strict';
 const { eraseCelebration } = require('./celebration-erasure');
 const UID = 'api::happy-birthday.happy-birthday';
-function canPermanentlyDelete(country) {
-  return typeof country === 'string' && /^[A-Z]{2}$/.test(country) && country !== 'IN' && country !== 'ZZ';
+
+function canPermanentlyDelete() {
+  return true;
 }
+
 function failure(message, status) { return Object.assign(new Error(message), { status }); }
-async function eraseOwnedCelebration(strapi, documentId, actorId, country) {
+
+async function eraseOwnedCelebration(strapi, documentId, actorId) {
   if (!Number.isInteger(actorId) || actorId <= 0) throw failure('Celebration not found', 404);
   // The internal caller supplies the verified session ID. Re-read its role;
   // never accept a browser/server request-body flag as proof of admin access.
@@ -14,7 +17,6 @@ async function eraseOwnedCelebration(strapi, documentId, actorId, country) {
   });
   if (!actor || actor.blocked) throw failure('Celebration not found', 404);
   const isAdmin = actor.role?.type === 'admin';
-  if (!isAdmin && !canPermanentlyDelete(country)) throw failure('Permanent delete is not available in this location', 403);
   const entry = await strapi.db.query(UID).findOne({
     where: { documentId, ...(!isAdmin ? { owner: actorId, publishedAt: null } : {}) },
     populate: { owner: { select: ['id'] } },
@@ -29,4 +31,5 @@ async function eraseOwnedCelebration(strapi, documentId, actorId, country) {
     return { documentId, customroute: entry.customroute, erased: false, pending: true };
   }
 }
+
 module.exports = { canPermanentlyDelete, eraseOwnedCelebration };

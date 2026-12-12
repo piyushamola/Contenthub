@@ -3,16 +3,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { canPermanentlyDelete, eraseOwnedCelebration } = require('../src/privacy/regional-celebration-erasure');
 const { celebrationLockFixture } = require('./helpers/celebration-lock-fixture.cjs');
-test('non-admin regional erasure rejects India, unknown and malformed locations before reading celebrations or mutating data', async () => {
-  const strapi = { db: { query(uid) {
-    assert.equal(uid, 'plugin::users-permissions.user', 'Only the acting account may be read before the country gate');
-    return { findOne: async () => ({ id: 1, role: { type: 'authenticated' } }) };
-  } } };
-  for (const country of ['IN', 'UNKNOWN', '', 'in', 'IN,US', 'ZZ', null]) {
-    assert.equal(canPermanentlyDelete(country), false);
-    await assert.rejects(() => eraseOwnedCelebration(strapi, 'owned', 1, country), error => error.status === 403);
+test('permanent deletion is enabled worldwide while still requiring ownership', async () => {
+  for (const country of ['IN', 'US', 'GB', 'DE', 'CH', 'UNKNOWN', '', null]) {
+    assert.equal(canPermanentlyDelete(country), true);
   }
-  for (const country of ['US', 'GB', 'DE', 'CH']) assert.equal(canPermanentlyDelete(country), true);
 });
 test('regional erasure denies absent, invalid and wrong owners, including private drafts', async () => {
   const entry = { documentId: 'owned', owner: { id: 1 } };

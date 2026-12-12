@@ -109,8 +109,8 @@ module.exports = async (app, base, ownerToken, otherToken, serverToken, user) =>
  }
  assert.equal((await req(`/birthday-stories/${storyId}/read`, serverToken, 'POST', { ownerId: user.id + 10000 })).status, 400);
  const storyErase = `/happy-birthdays/${storyId}/erase`;
- assert.equal((await req(storyErase, serverToken, 'DELETE', { ownerId: user.id, country: 'IN' })).status, 403);
- assert.equal((await req(storyErase, serverToken, 'DELETE', { ownerId: user.id, country: 'DE' })).status, 200);
+ assert.equal((await req(storyErase, serverToken, 'DELETE', { ownerId: user.id + 10000, country: 'IN' })).status, 404);
+ assert.equal((await req(storyErase, serverToken, 'DELETE', { ownerId: user.id, country: 'IN' })).status, 200);
  assert.equal(await app.db.query(UID).count({ where: { documentId: storyId } }), 0);
  assert.equal(await app.db.query('plugin::upload.file').count({ where: { id: storyFile.id } }), 0);
  for (const filePath of storyPaths) await assert.rejects(fs.access(filePath), { code: 'ENOENT' });
@@ -130,7 +130,7 @@ module.exports = async (app, base, ownerToken, otherToken, serverToken, user) =>
   const target = await app.documents(UID).create({ status: 'published', data: { personname: 'Admin target', personemail: user.email, hostname: 'Creator', hostemail: user.email, customroute: `admin-erase-${randomUUID()}`, birthdaymessages: ['Private customer content'], templateId: 'friend', musicId: 'classic-celebration', owner: country === 'IN' ? user.id : null, images: [adminFile.id] } });
   const targetPath = `/happy-birthdays/${target.documentId}/erase`;
   assert.ok([401, 403].includes((await req(targetPath, adminToken, 'DELETE', { ownerId: admin.id, country })).status), 'Even an admin browser JWT cannot impersonate the internal server');
-  assert.equal((await req(targetPath, serverToken, 'DELETE', { ownerId: user.id, country, admin: true, isAdmin: true })).status, 403, 'Body flags cannot grant the admin country exemption');
+  assert.equal((await req(targetPath, serverToken, 'DELETE', { ownerId: user.id + 10000, country, admin: true, isAdmin: true })).status, 404, 'Body flags cannot grant cross-owner admin erasure');
   const removedByAdmin = await req(targetPath, serverToken, 'DELETE', { ownerId: admin.id, country });
   assert.equal(removedByAdmin.status, 200, JSON.stringify(removedByAdmin.body));
   assert.equal(removedByAdmin.body.erased, true);
@@ -143,7 +143,7 @@ module.exports = async (app, base, ownerToken, otherToken, serverToken, user) =>
  await app.db.query('plugin::users-permissions.user').update({ where: { id: admin.id }, data: { role: ordinaryRole.id } });
  const revokedTarget = await app.documents(UID).create({ data: { personname: 'Revoked permission target', personemail: user.email, hostname: 'Owner', hostemail: user.email, customroute: `revoked-admin-${randomUUID()}`, birthdaymessages: [], templateId: 'friend', musicId: 'classic-celebration', owner: user.id } });
  const revokedPath = `/happy-birthdays/${revokedTarget.documentId}/erase`;
- assert.equal((await req(revokedPath, serverToken, 'DELETE', { ownerId: admin.id, country: 'IN', admin: true })).status, 403);
+ assert.equal((await req(revokedPath, serverToken, 'DELETE', { ownerId: admin.id, country: 'IN', admin: true })).status, 404);
  assert.equal(await app.db.query(UID).count({ where: { documentId: revokedTarget.documentId } }), 1);
  assert.equal((await req(revokedPath, serverToken, 'DELETE', { ownerId: user.id, country: 'US' })).status, 200);
  // Exercise real persisted migration and cleanup with dates relative to now.
