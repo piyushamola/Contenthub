@@ -1,0 +1,59 @@
+{
+  "kind": "collectionType",
+  "collectionName": "group_contributions",
+  "info": {
+    "singularName": "group-contribution",
+    "pluralName": "group-contributions",
+    "displayName": "Group contribution",
+    "description": "Friend, family, and coworker messages & optional photos contributed to paid Birthday Story or Firefly Garden celebrations."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "attributes": {
+    "celebrationDocumentId": {
+      "type": "string",
+      "required": true
+    },
+    "authorName": {
+      "type": "string",
+      "required": true,
+      "maxLength": 80
+    },
+    "authorTag": {
+      "type": "string",
+      "maxLength": 40
+    },
+    "message": {
+      "type": "text",
+      "required": true
+    },
+    "reaction": {
+      "type": "string",
+      "maxLength": 32
+    },
+    "cardStyle": {
+      "type": "enumeration",
+      "enum": ["rose", "gold", "mint", "lavender", "sky"],
+      "default": "rose",
+      "required": true
+    },
+    "photo": {
+      "type": "media",
+      "multiple": false,
+      "required": false,
+      "allowedTypes": ["images"]
+    },
+    "contributionStatus": {
+      "type": "enumeration",
+      "enum": ["active", "hidden"],
+      "default": "active",
+      "required": true
+    },
+    "submissionKey": {
+      "type": "string",
+      "unique": true,
+      "private": true
+    }
+  }
+}

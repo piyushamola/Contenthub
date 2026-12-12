@@ -68,8 +68,26 @@ async function findDashboardPage(strapi, where, { page, pageSize }) {
     where: { documentId: { $in: entries.map(entry => entry.documentId) }, publishedAt: { $notNull: true } }, select: ['documentId'],
   }) : [];
   const publishedDocuments = new Set(published.map(entry => entry.documentId));
+  const storyDocIds = entries.filter(entry => entry.journeyType === 'story').map(entry => entry.documentId);
+  const groupCounts = new Map();
+  if (storyDocIds.length) {
+    const groupQuery = strapi.db.query('api::group-contribution.group-contribution');
+    if (groupQuery && typeof groupQuery.findMany === 'function') {
+      const groupRows = await groupQuery.findMany({
+        where: { celebrationDocumentId: { $in: storyDocIds }, contributionStatus: 'active' },
+        select: ['celebrationDocumentId'],
+      }).catch(() => []);
+      for (const row of groupRows || []) {
+        groupCounts.set(row.celebrationDocumentId, (groupCounts.get(row.celebrationDocumentId) || 0) + 1);
+      }
+    }
+  }
   return {
-    data: entries.map(entry => serializeForDashboard({ ...entry, hasPublishedVersion: publishedDocuments.has(entry.documentId) })),
+    data: entries.map(entry => serializeForDashboard({
+      ...entry,
+      hasPublishedVersion: publishedDocuments.has(entry.documentId),
+      groupContributionCount: groupCounts.get(entry.documentId) || 0,
+    })),
     meta: {
       pagination: {
         page,
@@ -113,6 +131,9 @@ function serializeForDashboard(entry) {
     journeyType: entry.journeyType || 'standard',
     ...(entry.journeyType === 'story' && {
       storyPresentation: entry.storyPresentation || 'birthday-story',
+      groupInviteToken: entry.groupInviteToken || null,
+      groupContributionsLocked: Boolean(entry.groupContributionsLocked),
+      groupContributionCount: Number(entry.groupContributionCount || 0),
     }),
     storyState: entry.journeyType === 'story' ? (entry.storyExpiredAt || (entry.storyFirstPublishedAt && Date.parse(entry.expiresAt) <= Date.now()) ? 'expired' : entry.storyFirstPublishedAt ? 'active' : 'draft') : null,
     hasUnpublishedChanges: entry.storyRevision !== entry.storyPublishedRevision,

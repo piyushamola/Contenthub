@@ -981,6 +981,62 @@ export interface ApiGlobalGlobal extends Struct.SingleTypeSchema {
   };
 }
 
+export interface ApiGroupContributionGroupContribution
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'group_contributions';
+  info: {
+    description: 'Friend, family, and coworker messages & optional photos contributed to paid Birthday Story or Firefly Garden celebrations.';
+    displayName: 'Group contribution';
+    pluralName: 'group-contributions';
+    singularName: 'group-contribution';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    authorName: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 80;
+      }>;
+    authorTag: Schema.Attribute.String &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 40;
+      }>;
+    cardStyle: Schema.Attribute.Enumeration<
+      ['rose', 'gold', 'mint', 'lavender', 'sky']
+    > &
+      Schema.Attribute.Required &
+      Schema.Attribute.DefaultTo<'rose'>;
+    celebrationDocumentId: Schema.Attribute.String & Schema.Attribute.Required;
+    contributionStatus: Schema.Attribute.Enumeration<['active', 'hidden']> &
+      Schema.Attribute.Required &
+      Schema.Attribute.DefaultTo<'active'>;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::group-contribution.group-contribution'
+    > &
+      Schema.Attribute.Private;
+    message: Schema.Attribute.Text & Schema.Attribute.Required;
+    photo: Schema.Attribute.Media<'images'>;
+    publishedAt: Schema.Attribute.DateTime;
+    reaction: Schema.Attribute.String &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 32;
+      }>;
+    submissionKey: Schema.Attribute.String &
+      Schema.Attribute.Private &
+      Schema.Attribute.Unique;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
 export interface ApiHappyBirthdayHappyBirthday
   extends Struct.CollectionTypeSchema {
   collectionName: 'happy_birthdays';
@@ -1010,6 +1066,11 @@ export interface ApiHappyBirthdayHappyBirthday
       }>;
     erasureRequestedAt: Schema.Attribute.DateTime & Schema.Attribute.Private;
     expiresAt: Schema.Attribute.DateTime;
+    groupContributionsLocked: Schema.Attribute.Boolean &
+      Schema.Attribute.DefaultTo<false>;
+    groupInviteToken: Schema.Attribute.String &
+      Schema.Attribute.Private &
+      Schema.Attribute.Unique;
     guestwishes: Schema.Attribute.JSON;
     hostemail: Schema.Attribute.Email & Schema.Attribute.Required;
     hostname: Schema.Attribute.String & Schema.Attribute.Required;
@@ -2202,6 +2263,7 @@ declare module '@strapi/strapi' {
       'api::gift-category.gift-category': ApiGiftCategoryGiftCategory;
       'api::gift-product.gift-product': ApiGiftProductGiftProduct;
       'api::global.global': ApiGlobalGlobal;
+      'api::group-contribution.group-contribution': ApiGroupContributionGroupContribution;
       'api::happy-birthday.happy-birthday': ApiHappyBirthdayHappyBirthday;
       'api::news.news': ApiNewsNews;
       'api::newsletter-subscriber.newsletter-subscriber': ApiNewsletterSubscriberNewsletterSubscriber;

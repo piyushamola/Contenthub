@@ -184,6 +184,15 @@
     "erasureRequestedAt": {
       "type": "datetime",
       "private": true
+    },
+    "groupInviteToken": {
+      "type": "string",
+      "unique": true,
+      "private": true
+    },
+    "groupContributionsLocked": {
+      "type": "boolean",
+      "default": false
     }
   }
 }

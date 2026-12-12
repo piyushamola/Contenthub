@@ -1,6 +1,7 @@
 'use strict';
 const UID = 'api::happy-birthday.happy-birthday';
 const PURCHASE = 'api::celebration-purchase.celebration-purchase';
+const GROUP_CONTRIBUTION = 'api::group-contribution.group-contribution';
 const { celebrationWindowEndMs } = require('../api/happy-birthday/utils/celebration-expiry');
 const { uploadPrefix } = require('../api/happy-birthday/utils/standard-edit');
 const { withCelebrationLock } = require('../api/happy-birthday/utils/celebration-lock');
@@ -40,12 +41,32 @@ async function eraseCelebration(strapi, documentId, { allowDemo = false } = {}) 
     const uploads = await strapi.db.query('plugin::upload.file').findMany({ where: { name: { $startsWith: uploadPrefix(documentId, rows[0].owner.id) } }, select: ['id'] });
     for (const file of uploads) mediaIds.add(file.id);
   }
+  // Collect all group-contribution rows, their attached photos, and any
+  // interrupted contributor uploads prefixed with `gc-${documentId}-`.
+  const groupQuery = strapi.db.query(GROUP_CONTRIBUTION);
+  const groupRows = groupQuery && typeof groupQuery.findMany === 'function'
+    ? ((await groupQuery.findMany({ where: { celebrationDocumentId: documentId }, populate: { photo: true } }).catch(() => [])) || [])
+        .filter((row) => row && row.celebrationDocumentId === documentId)
+    : [];
+  const groupRowIds = new Set(groupRows.map((row) => row.id));
+  for (const row of groupRows) {
+    if (row.photo?.id) mediaIds.add(row.photo.id);
+  }
+  const orphanGroupUploads = await strapi.db.query('plugin::upload.file').findMany({
+    where: { name: { $startsWith: `gc-${documentId}-` } },
+    select: ['id', 'name'],
+  }).catch(() => []);
+  for (const file of orphanGroupUploads || []) {
+    if (file?.id && typeof file.name === 'string' && file.name.startsWith(`gc-${documentId}-`)) {
+      mediaIds.add(file.id);
+    }
+  }
   // This marker keeps a failed provider removal retryable and blocks new checkout/editing.
   await strapi.db.query(UID).updateMany({ where: { documentId }, data: { erasureRequestedAt: new Date().toISOString() } });
-  return { customroute, rowIds, mediaIds };
+  return { customroute, rowIds, groupRowIds, mediaIds };
   });
   if (!snapshot) return null;
-  const { customroute, rowIds, mediaIds } = snapshot;
+  const { customroute, rowIds, groupRowIds, mediaIds } = snapshot;
   // Commit the erasure marker before provider work so a failed unpublish or
   // storage removal remains retryable. New edits/attaches now fail closed.
   await strapi.service(UID).unpublishCelebration(documentId);
@@ -57,10 +78,16 @@ async function eraseCelebration(strapi, documentId, { allowDemo = false } = {}) 
     if (!file) continue;
     // Never delete a shared CMS/catalog file or another celebration's media.
     const shared = (file.related || []).some(ref =>
-      ref.__type !== UID || (!rowIds.has(ref.id) && ref.documentId !== documentId));
+      (ref.__type === UID && (rowIds.has(ref.id) || ref.documentId === documentId)) ||
+      (ref.__type === GROUP_CONTRIBUTION && groupRowIds.has(ref.id))
+        ? false
+        : true);
     if (shared) { sharedAssets++; continue; }
     // Provider errors propagate: retain the document/relations for a subsequent retry.
     await strapi.plugin('upload').service('upload').remove(file);
+  }
+  if (groupRowIds.size > 0 && typeof strapi.db.query(GROUP_CONTRIBUTION)?.deleteMany === 'function') {
+    await strapi.db.query(GROUP_CONTRIBUTION).deleteMany({ where: { celebrationDocumentId: documentId } });
   }
   await strapi.documents(UID).delete({ documentId });
   return { documentId, customroute, erased: true, sharedAssets };
