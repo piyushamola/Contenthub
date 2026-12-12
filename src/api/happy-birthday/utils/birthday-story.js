@@ -11,6 +11,7 @@ const RESERVED = new Set([
   'birthday-message-generator',
   'blog',
   'contact',
+  'cookies',
   'create',
   'dashboard',
   'delivery-policy',
@@ -251,6 +252,6 @@ function storyExpired(entry, now = Date.now()) {
 }
 
 module.exports = {
-  BIRTHDAY_STORY, FIREFLY_GARDEN, storyPresentation, storyFeatures, normalizeStory,
+  BIRTHDAY_STORY, FIREFLY_GARDEN, RESERVED, storyPresentation, storyFeatures, normalizeStory,
   materializeStory, storyExpired, isInternalStoryDraftLink, isInternalStoryDraftRoute,
 };

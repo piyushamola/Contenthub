@@ -110,7 +110,7 @@ function buildReminderEmail(draft, siteOrigin = SITE_ORIGIN) {
     `See how a finished ${productName} looks (live demo): ${demoUrl}`,
     `Open your dashboard: ${dashboardUrl}`,
     '',
-    'Your uploaded photos and messages are safely saved — you can pick up right where you left off in under 2 minutes.',
+    'This is a one-time reminder for your saved draft—we will not send another email for this draft. Delete it anytime from your dashboard or reply to wishhappybday@gmail.com.',
     '',
     'With love,',
     'WishHappyBday',
@@ -133,7 +133,7 @@ function buildReminderEmail(draft, siteOrigin = SITE_ORIGIN) {
 <a href="${demoUrl}" style="color:${accent};font-weight:700;font-size:14px;text-decoration:underline">See live ${escapeHtml(productName)} demo (${escapeHtml(demoUrl.replace(/^https?:\/\//, ''))}) →</a>
 </td></tr>
 </table>
-<p style="margin:18px 0 0;font-size:13px;line-height:1.6;color:#736682">You can also manage or delete your saved drafts anytime from your <a href="${dashboardUrl}" style="color:${accent}">dashboard</a>.</p>
+<p style="margin:18px 0 0;font-size:13px;line-height:1.6;color:#736682">You can also manage or delete your saved drafts anytime from your <a href="${dashboardUrl}" style="color:${accent}">dashboard</a>. This is a one-time reminder for your saved draft—you will not receive another email for it or any marketing newsletter.</p>
 <p style="margin:24px 0 0;font-size:15px">With love,<br>WishHappyBday</p>
 </td></tr></table></body></html>`;
 

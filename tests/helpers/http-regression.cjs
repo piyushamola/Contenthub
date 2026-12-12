@@ -180,10 +180,20 @@ module.exports = async function checkHttpContracts(app, user, celebration) {
   }
   const minimumRoute = await request('/happy-birthdays?status=published', {
     token: serverToken.accessKey, method: 'POST',
-    body: { data: { ...standardData, customroute: 'abc' } },
+    body: { data: { ...standardData, customroute: 'AbC' } },
   });
   assert.equal(minimumRoute.status, 201, 'A valid three-character route is supported');
-  assert.equal(minimumRoute.body.data.customroute, 'abc');
+  assert.equal(minimumRoute.body.data.customroute, 'abc', 'Mixed-case custom routes are normalized to lowercase');
+  const mixedCaseCollision = await request('/happy-birthdays?status=published', {
+    token: serverToken.accessKey, method: 'POST',
+    body: { data: { ...standardData, customroute: 'ABC' } },
+  });
+  assert.equal(mixedCaseCollision.status, 409, 'Case-insensitive duplicate custom routes must be rejected with 409');
+  const reservedRoute = await request('/happy-birthdays?status=published', {
+    token: serverToken.accessKey, method: 'POST',
+    body: { data: { ...standardData, customroute: 'API' } },
+  });
+  assert.equal(reservedRoute.status, 400, 'Reserved app routes such as API must be rejected');
   const duplicate = await request('/happy-birthdays', {
     token: serverToken.accessKey,
     method: 'POST',

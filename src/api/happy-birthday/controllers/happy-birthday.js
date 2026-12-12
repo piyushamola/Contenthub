@@ -7,7 +7,7 @@
 const { createCoreController } = require('@strapi/strapi').factories;
 
 const isServerToken = require('../policies/story-server');
-const { isInternalStoryDraftLink } = require('../utils/birthday-story');
+const { isInternalStoryDraftLink, RESERVED } = require('../utils/birthday-story');
 const { presentSchedule, resolveTrigger } = require('../utils/celebration-schedule');
 const { eraseOwnedCelebration } = require('../../../privacy/regional-celebration-erasure');
 const { withCelebrationLock } = require('../utils/celebration-lock');
@@ -173,13 +173,29 @@ module.exports = createCoreController(UID, ({ strapi }) => ({
     if (!isServerToken(ctx) && Object.keys(data).some(key => key.startsWith('standardEdit') || key === 'standardRevision')) return ctx.forbidden('Use the celebration dashboard editor');
     if (!isServerToken(ctx) && ['erasureRequestedAt', 'retentionExpiresAt'].some(key => Object.hasOwn(data, key))) return ctx.forbidden('Retention fields are managed by the server');
     if (!isServerToken(ctx) && Object.keys(data).some((key) => key.startsWith('story') || key === 'journeyType')) return ctx.forbidden('Use the Birthday Story creator');
+    if (typeof data.customroute === 'string') {
+      const normalizedRoute = data.customroute.trim().toLowerCase();
+      data.customroute = normalizedRoute;
+      if (RESERVED.has(normalizedRoute)) {
+        return ctx.badRequest('This link name is reserved. Please choose another.');
+      }
+      if (normalizedRoute.length >= 3) {
+        const existing = await strapi.db.query(UID).findOne({
+          where: { customroute: { $eqi: normalizedRoute } },
+          select: ['id'],
+        });
+        if (existing) {
+          return ctx.conflict('Custom route is already taken');
+        }
+      }
+    }
     const triggerError = applyTriggerTime(data);
     if (triggerError) return ctx.badRequest(triggerError);
     try {
       return await super.create(ctx);
     } catch (error) {
       const text = `${error?.message || ''} ${error?.details || ''}`;
-      if (/unique|duplicate key|already exists/i.test(text)) {
+      if (/unique|duplicate key|already exists|already taken/i.test(text)) {
         return ctx.conflict('Custom route is already taken');
       }
       throw error;
