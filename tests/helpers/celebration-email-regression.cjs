@@ -10,11 +10,24 @@ module.exports = async function celebrationEmailRegression(app) {
   const messages = [];
   email.send = async (message) => { messages.push(message); };
   try {
+    const freeDraft = await app.documents(UID).create({ data: {
+      personname: 'Free standard', personemail: 'recipient@example.invalid',
+      hostname: 'Creator', hostemail: 'free-regression@example.invalid',
+      customroute: 'free-email-regression', birthdaymessages: ['Happy birthday'],
+      templateId: 'confetti', musicId: 'classic-celebration', journeyType: 'standard',
+      premiumUnlocked: false,
+    } });
+    await app.documents(UID).publish({ documentId: freeDraft.documentId });
+    await delay(350);
+    assert.equal(messages.length, 0, 'Free Standard publication must not burn email quota');
+    await app.documents(UID).delete({ documentId: freeDraft.documentId });
+
     const draft = await app.documents(UID).create({ data: {
       personname: 'Email regression', personemail: 'recipient@example.invalid',
       hostname: 'Creator', hostemail: 'email-regression@example.invalid',
       customroute: 'single-email-regression', birthdaymessages: ['Happy birthday'],
-      templateId: 'confetti', musicId: 'classic-celebration', journeyType: 'standard',
+      templateId: 'confetti', musicId: 'classic-celebration', journeyType: 'story',
+      premiumUnlocked: true,
     } });
     assert.equal(messages.length, 0, 'Draft creation must not send a ready email');
     const publication = await app.documents(UID).publish({ documentId: draft.documentId });
@@ -24,7 +37,7 @@ module.exports = async function celebrationEmailRegression(app) {
       if (delivery?.deliveryStatus === 'sent') break;
       await delay(20);
     }
-    assert.equal(messages.length, 1, 'Only publication should send the ready email');
+    assert.equal(messages.length, 1, 'Only paid publication should send the ready email');
     assert.equal(messages[0].replyTo, 'wishhappybday@gmail.com');
     assert.equal(messages[0].to, 'email-regression@example.invalid');
     for (const celebrationStatus of ['paused', 'active']) {
@@ -75,10 +88,12 @@ module.exports = async function celebrationEmailRegression(app) {
         hostname: 'Creator', hostemail: 'rollback@example.invalid',
         customroute: 'rollback-email-regression', birthdaymessages: ['Happy birthday'],
         templateId: 'confetti', musicId: 'classic-celebration',
+        journeyType: 'story', premiumUnlocked: true,
       } });
       rolledBackId = rolledBack.documentId;
       throw new Error('Roll back publication');
     }), /Roll back publication/);
+    await delay(350);
     assert.equal(await app.db.query(UID).findOne({ where: { documentId: rolledBackId } }), null);
     assert.equal(await app.db.query(DELIVERY_UID).findOne({ where: { celebrationDocumentId: rolledBackId } }), null);
     assert.equal(messages.length, 1, 'Rolled-back publications must not send mail');

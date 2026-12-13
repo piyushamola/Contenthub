@@ -182,7 +182,7 @@ module.exports = createCoreService(PURCHASE_UID, ({ strapi }) => ({
     if (celebration.storyPresentation === FIREFLY_GARDEN) {
       return { INR: 9900, USD: 500, GBP: 210, EUR: 500, PKR: 75000, PHP: 17500, IDR: 5000000, MYR: 1120, SGD: 350 };
     }
-    return { INR: 5400, USD: 300, GBP: 165, EUR: 300, PKR: 60000, PHP: 14000, IDR: 4000000, MYR: 900, SGD: 280 };
+    return { INR: 4900, USD: 300, GBP: 165, EUR: 300, PKR: 60000, PHP: 14000, IDR: 4000000, MYR: 900, SGD: 280 };
   },
 
   async getAccess(slug, fallbackCountry) {

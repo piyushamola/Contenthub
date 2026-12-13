@@ -11,7 +11,7 @@ const DEFAULT_STORY_PRICES = Object.freeze({ INR: 3600, USD: 500, originalINR: n
 const DEFAULT_FIREFLY_PRICES = Object.freeze({ INR: 9900, USD: 500, originalINR: null, originalUSD: null });
 
 const DEFAULT_PPP_CURRENCY_PRICES = Object.freeze([
-  { currency: 'INR', standardPrice: 27, standardOriginalPrice: 43, storyPrice: 54, storyOriginalPrice: 86, fireflyPrice: 99, fireflyOriginalPrice: 158 },
+  { currency: 'INR', standardPrice: 27, standardOriginalPrice: 43, storyPrice: 49, storyOriginalPrice: 78, fireflyPrice: 99, fireflyOriginalPrice: 158 },
   { currency: 'PKR', standardPrice: 480, standardOriginalPrice: 768, storyPrice: 600, storyOriginalPrice: 960, fireflyPrice: 750, fireflyOriginalPrice: 1200 },
   { currency: 'PHP', standardPrice: 110, standardOriginalPrice: 176, storyPrice: 140, storyOriginalPrice: 224, fireflyPrice: 175, fireflyOriginalPrice: 280 },
   { currency: 'IDR', standardPrice: 32000, standardOriginalPrice: 51200, storyPrice: 40000, storyOriginalPrice: 64000, fireflyPrice: 50000, fireflyOriginalPrice: 80000 },
