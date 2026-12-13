@@ -2,12 +2,72 @@
 
 const { REPLY_TO } = require('./settings');
 const { UID: DELIVERY_UID } = require('./celebration-delivery');
+const { timezoneForCountry } = require('../api/happy-birthday/utils/celebration-schedule');
 
 const CELEBRATION_UID = 'api::happy-birthday.happy-birthday';
 const FIREFLY_GARDEN = 'firefly-garden';
 const MIN_AGE_MS = 2 * 60 * 60 * 1000; // Wait 2 hours so we never email someone mid-edit
 const MAX_AGE_MS = 72 * 60 * 60 * 1000; // Only remind recent high-intent drafts (last 3 days)
-const DEFAULT_MAX_PER_RUN = 100;
+const DEFAULT_MAX_PER_RUN = 20;
+const DEFAULT_SEND_DELAY_MS = 1500;
+const FALLBACK_TIME_ZONE = 'Asia/Kolkata';
+const REMINDER_LOCAL_HOUR = 23;
+const REMINDER_MINUTE_START = 30;
+const REMINDER_MINUTE_END = 44;
+
+function resolveDraftTimeZone(draft) {
+  if (draft?.timezone || draft?.country) {
+    const resolved = timezoneForCountry(draft.country, null, draft.timezone);
+    if (resolved && (resolved !== 'UTC' || String(draft?.timezone || '').toUpperCase() === 'UTC')) {
+      return resolved;
+    }
+  }
+  return FALLBACK_TIME_ZONE;
+}
+
+function getLocalHourMinute(nowMs, timeZone) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hour12: false,
+      hour: '2-digit',
+      minute: '2-digit',
+    }).formatToParts(new Date(nowMs));
+    const rawHour = Number(parts.find((p) => p.type === 'hour')?.value);
+    const minute = Number(parts.find((p) => p.type === 'minute')?.value);
+    // Intl can format midnight as "24" in some ICU builds; normalize to 0.
+    const hour = rawHour === 24 ? 0 : rawHour;
+    if (Number.isInteger(hour) && Number.isInteger(minute)) {
+      return { hour, minute };
+    }
+  } catch {
+    // Fall through to null if timezone is somehow invalid.
+  }
+  return null;
+}
+
+/** True during 11:30 PM – 11:44 PM in the draft's country/timezone. */
+function isLocalReminderWindow(draft, nowMs) {
+  const timeZone = resolveDraftTimeZone(draft);
+  const local = getLocalHourMinute(nowMs, timeZone);
+  if (!local) return false;
+  return (
+    local.hour === REMINDER_LOCAL_HOUR &&
+    local.minute >= REMINDER_MINUTE_START &&
+    local.minute <= REMINDER_MINUTE_END
+  );
+}
+
+function isRateLimitError(error) {
+  const status = error?.response?.status ?? error?.status ?? error?.statusCode;
+  if (status === 429) return true;
+  const msg = String(error?.message || '');
+  return /\b429\b|too many requests|rate limit/i.test(msg);
+}
+
+function sleep(ms) {
+  return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
+}
 
 const SITE_ORIGIN = (
   process.env.FRONTEND_URL ||
@@ -154,8 +214,13 @@ async function claimReminder(strapi, deliveryKey) {
 }
 
 async function sendHighIntentDraftReminders(strapi, options = {}) {
+  if (process.env.DRAFT_REMINDERS_ENABLED === 'false') {
+    return { scanned: 0, eligible: 0, sent: 0, skipped: 0, failed: 0 };
+  }
   const nowMs = options.now ?? Date.now();
   const maxPerRun = options.maxPerRun ?? DEFAULT_MAX_PER_RUN;
+  const delayMs =
+    options.delayMs ?? (process.env.NODE_ENV === 'test' ? 0 : DEFAULT_SEND_DELAY_MS);
   const emailService = getEmailService(strapi);
   if (!emailService) {
     strapi.log?.warn?.('Draft reminder job skipped: email plugin service is unavailable.');
@@ -183,6 +248,8 @@ async function sendHighIntentDraftReminders(strapi, options = {}) {
       'personname',
       'hostname',
       'hostemail',
+      'country',
+      'timezone',
       'storyRevision',
       'storyContent',
       'createdAt',
@@ -203,7 +270,7 @@ async function sendHighIntentDraftReminders(strapi, options = {}) {
 
   for (const draft of drafts) {
     if (stats.sent >= maxPerRun) break;
-    if (!isHighIntentDraft(draft, nowMs)) {
+    if (!isHighIntentDraft(draft, nowMs) || !isLocalReminderWindow(draft, nowMs)) {
       stats.skipped++;
       continue;
     }
@@ -234,6 +301,9 @@ async function sendHighIntentDraftReminders(strapi, options = {}) {
 
     const message = buildReminderEmail(draft, options.siteOrigin || SITE_ORIGIN);
     try {
+      if (stats.sent > 0 && delayMs > 0) {
+        await sleep(delayMs);
+      }
       await emailService.send({
         to,
         replyTo: REPLY_TO,
@@ -254,6 +324,10 @@ async function sendHighIntentDraftReminders(strapi, options = {}) {
       });
       stats.failed++;
       strapi.log?.error?.(`High-intent draft reminder email failed for "${draft.documentId}":`, error);
+      if (isRateLimitError(error)) {
+        strapi.log?.warn?.('Stopping draft reminder run early after email provider 429 rate limit.');
+        break;
+      }
     }
   }
 
@@ -265,5 +339,7 @@ module.exports = {
   sendHighIntentDraftReminders,
   buildReminderEmail,
   isHighIntentDraft,
+  isLocalReminderWindow,
+  resolveDraftTimeZone,
   resolveRecipientEmail,
 };

@@ -644,17 +644,20 @@ module.exports = async ({ strapi }) => {
     models: ["api::happy-birthday.happy-birthday"],
     async afterCreate({ result }) {
       if (!result?.publishedAt || !result.documentId) return;
-      // Strapi creates rows for drafts and every re-publication. Schedule only
-      // after commit, then claim one durable delivery per document.
-      await strapi.db.transaction(({ onCommit }) => {
-        onCommit(() => {
-          setImmediate(() => {
-            void sendOnce(strapi, result, sendCelebrationCreatedEmail).catch((error) => {
-              strapi.log.error('Unexpected celebration email error:', error);
-            });
-          });
+      // Preserve Strapi Cloud email quota for signups, password resets, and
+      // paying customers: only send celebration confirmation emails for paid
+      // celebrations (Birthday Story / Firefly Garden / Standard Premium).
+      if (result.journeyType !== 'story' && !result.premiumUnlocked) return;
+      // Avoid opening a nested strapi.db.transaction() inside an active pg
+      // lifecycle hook (which triggers pg's concurrent-query DeprecationWarning).
+      // sendOnce() re-reads the committed published row before sending, so a
+      // rolled-back transaction still never sends mail.
+      const timer = setTimeout(() => {
+        void sendOnce(strapi, result, sendCelebrationCreatedEmail).catch((error) => {
+          strapi.log.error('Unexpected celebration email error:', error);
         });
-      });
+      }, 250);
+      timer.unref?.();
     },
   });
 };

@@ -33,8 +33,9 @@ module.exports = {
       await require('../src/email/draft-reminders').sendHighIntentDraftReminders(strapi);
     },
     options: {
-      // Daily at 11:00 PM IST (17:30 UTC; IST has no DST).
-      rule: '0 30 17 * * *',
+      // Every 15 minutes (UTC) so each country/timezone — including :30 (IN)
+      // and :45 (NP) offsets — receives reminders at 11:30 PM local time.
+      rule: '0 */15 * * * *',
       tz: 'UTC',
     },
   },

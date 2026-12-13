@@ -6,6 +6,8 @@ const {
   sendHighIntentDraftReminders,
   buildReminderEmail,
   isHighIntentDraft,
+  isLocalReminderWindow,
+  resolveDraftTimeZone,
 } = require('../src/email/draft-reminders');
 const { UID: DELIVERY_UID } = require('../src/email/celebration-delivery');
 
@@ -43,8 +45,31 @@ test('buildReminderEmail creates tailored Story and Firefly Garden emails with r
   assert.match(fireflyMail.html, /https:\/\/www\.wishhappybdayto\.me\/elena/);
 });
 
+test('isLocalReminderWindow matches 11:30 PM – 11:44 PM in each country timezone', () => {
+  // 18:00 UTC = 23:30 IST (IN), 13:00 EST (US), 18:00 GMT (GB)
+  const istWindow = Date.parse('2026-12-11T18:00:00.000Z');
+  assert.equal(resolveDraftTimeZone({ country: 'IN' }), 'Asia/Kolkata');
+  assert.equal(isLocalReminderWindow({ country: 'IN' }, istWindow), true);
+  assert.equal(isLocalReminderWindow({ country: 'US' }, istWindow), false);
+  assert.equal(isLocalReminderWindow({ country: 'GB' }, istWindow), false);
+
+  // 17:45 UTC = 23:30 NPT (NP), 23:15 IST (IN -> not yet 23:30)
+  const nepalWindow = Date.parse('2026-12-11T17:45:00.000Z');
+  assert.equal(isLocalReminderWindow({ country: 'NP' }, nepalWindow), true);
+  assert.equal(isLocalReminderWindow({ country: 'IN' }, nepalWindow), false);
+
+  // 04:30 UTC = 23:30 EST (US New York)
+  const usEastWindow = Date.parse('2026-12-12T04:30:00.000Z');
+  assert.equal(isLocalReminderWindow({ country: 'US' }, usEastWindow), true);
+  assert.equal(isLocalReminderWindow({ country: 'US', timezone: 'America/Los_Angeles' }, usEastWindow), false);
+
+  // 23:30 UTC = 23:30 GMT (GB)
+  const ukWindow = Date.parse('2026-12-11T23:30:00.000Z');
+  assert.equal(isLocalReminderWindow({ country: 'GB' }, ukWindow), true);
+});
+
 test('sendHighIntentDraftReminders emails only recent high-intent unpaid drafts once and deduplicates per user', async () => {
-  const now = Date.parse('2026-12-11T17:30:00.000Z'); // 11:00 PM IST
+  const now = Date.parse('2026-12-11T18:00:00.000Z'); // 11:30 PM IST
   const fiveHoursAgo = new Date(now - 5 * 3600_000).toISOString();
   const tenMinutesAgo = new Date(now - 10 * 60_000).toISOString();
   const fourDaysAgo = new Date(now - 96 * 3600_000).toISOString();
