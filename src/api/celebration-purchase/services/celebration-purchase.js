@@ -18,6 +18,7 @@ const DEMO_SLUGS = new Set(
     .filter(Boolean),
 );
 const PURCHASE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const STANDARD_OPENING_PAYWALL_START_MS = Date.parse('2026-12-13T12:15:00.000Z');
 
 function safeMessage(error) {
   return String(error?.message || error || 'Unknown payment error').slice(0, 1000);
@@ -138,12 +139,20 @@ module.exports = createCoreService(PURCHASE_UID, ({ strapi }) => ({
         Number.isFinite(expiryMs) &&
         expiryMs > Date.now(),
     );
+    const createdMs = Date.parse(
+      celebration.createdAt instanceof Date
+        ? celebration.createdAt.toISOString()
+        : String(celebration.createdAt || ''),
+    );
+    const grandfatheredStandardOpening =
+      !isStory && Number.isFinite(createdMs) && createdMs < STANDARD_OPENING_PAYWALL_START_MS;
     const offer = offerForCountry(billingCountry(celebration, fallbackCountry), prices || { INR: 0, USD: 0 });
     return {
       contentVersion: celebration.updatedAt instanceof Date
         ? celebration.updatedAt.toISOString()
         : typeof celebration.updatedAt === 'string' ? celebration.updatedAt : null,
       unlocked,
+      openingUnlocked: isStory ? unlocked : unlocked || grandfatheredStandardOpening,
       standardVideoAvailable: !isStory && celebration.storyIsPublished === true &&
         celebration.celebrationStatus !== 'paused' &&
         !(Date.parse(celebration.triggerAt || '') > Date.now()) && expiryMs > Date.now(),
