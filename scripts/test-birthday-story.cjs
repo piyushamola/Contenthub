@@ -263,17 +263,30 @@ let app;
     /another tab/,
   );
   const entry = await service.draft(draft.documentId);
+  // Simplified Birthday Story allows optional reasons (0–5) and 1–5 memories,
+  // while rejecting >5 memories and invalid 4-digit accessPin values.
+  assert.deepEqual(
+    normalizeStory(
+      { ...content, reasons: ['Only one'] },
+      {
+        complete: true,
+        assets: entry.storyAssets,
+        metadata: entry.storyAssetMetadata,
+      },
+    ).reasons,
+    ['Only one'],
+  );
   assert.throws(
     () =>
       normalizeStory(
-        { ...content, reasons: ['Only one'] },
+        { ...content, accessPin: '12ab' },
         {
           complete: true,
           assets: entry.storyAssets,
           metadata: entry.storyAssetMetadata,
         },
       ),
-    /3–5/,
+    /4 digits/,
   );
   assert.throws(
     () =>
@@ -285,7 +298,7 @@ let app;
           metadata: entry.storyAssetMetadata,
         },
       ),
-    /3–5/,
+    /1–5/,
   );
   assert.throws(
     () =>

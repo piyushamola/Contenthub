@@ -173,9 +173,32 @@ function normalizeStory(
       };
     },
   );
+  const rawPin = typeof input.accessPin === 'string' ? input.accessPin.trim() : '';
+  if (rawPin && !/^\d{4}$/.test(rawPin)) {
+    fail('Secret PIN must be exactly 4 digits');
+  }
+  const cleanReasons = Array.isArray(input.reasons)
+    ? input.reasons
+        .map((v) => text(v, 240, 'Personal reason', false))
+        .filter((v) => v.length > 0)
+        .slice(0, MAX_ITEMS)
+    : [];
+  const rawMemories = Array.isArray(input.memories) ? input.memories : [];
+  if (rawMemories.length > MAX_ITEMS) {
+    fail(`Memories must contain 1–${MAX_ITEMS} items`);
+  }
+  const usableMemories = firefly
+    ? list(rawMemories, 'Memories', 3, complete)
+    : complete
+      ? rawMemories.filter((m) => m && typeof m === 'object' && m.photoId != null)
+      : rawMemories;
+  if (!firefly && complete && usableMemories.length < 1) {
+    fail('Add at least 1 photo memory');
+  }
   return {
     version: 1,
     theme: 'pastel',
+    ...(rawPin ? { accessPin: rawPin } : {}),
     ...(firefly && fireflyAvatar ? { fireflyAvatar } : {}),
     ...(firefly && fireflyCompanionAvatar ? { fireflyCompanionAvatar } : {}),
     ...(firefly && fireflyTheme ? { fireflyTheme } : {}),
@@ -186,14 +209,12 @@ function normalizeStory(
     hostName: text(input.hostName, 80, 'Your name', complete),
     slug,
     musicId: text(input.musicId, 100, 'Music', false),
-    intro: text(input.intro, 400, 'Opening message', completeStory),
-    greeting: text(input.greeting, 240, 'Balloon greeting', completeStory),
-    cakeMessage: text(input.cakeMessage, 500, 'Cake message', completeStory),
-    letter: text(input.letter, 1800, 'Envelope letter', completeStory),
-    reasons: list(input.reasons || [], 'Reasons', 3, completeStory).map((v) =>
-      text(v, 240, 'Personal reason', completeStory),
-    ),
-    memories: list(input.memories || [], 'Memories', 3, complete).map((m) => {
+    intro: text(input.intro, 400, 'Opening message', false),
+    greeting: text(input.greeting, 240, 'Balloon greeting', false),
+    cakeMessage: text(input.cakeMessage, 500, 'Cake message', false),
+    letter: text(input.letter, 1800, 'Envelope letter', false),
+    reasons: cleanReasons,
+    memories: usableMemories.map((m) => {
       if (!m || typeof m !== 'object') fail('Invalid memory');
       const date = text(m.date, 10, 'Memory date', false);
       if (
@@ -205,7 +226,7 @@ function normalizeStory(
         fail('Choose a valid memory date');
       return {
         photoId: media(m.photoId, 'image', complete),
-        caption: text(m.caption, 600, 'Memory caption', completeStory),
+        caption: text(m.caption, 600, 'Memory caption', false),
         date,
       };
     }),
@@ -214,7 +235,7 @@ function normalizeStory(
       input.scratchMessage,
       500,
       'Scratch-card message',
-      completeStory,
+      false,
     ),
     quizEnabled,
     quiz,
