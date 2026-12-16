@@ -70,8 +70,8 @@ test('happy-birthday lifecycles normalize customroute to lowercase and reject ca
   }
 });
 
-test('reserved routes include api, admin, create, dashboard, login, and demo slugs', () => {
-  for (const route of ['api', 'admin', 'create', 'dashboard', 'login', 'register', 'cookies', 'mike', 'matt', 'elena']) {
+test('reserved routes include api, admin, create, dashboard, login, commercial landing pages, and demo slugs', () => {
+  for (const route of ['api', 'admin', 'create', 'dashboard', 'login', 'register', 'cookies', 'group-birthday-card', 'virtual-birthday-card', 'birthday-website-maker', 'mike', 'matt', 'elena']) {
     assert.equal(RESERVED.has(route), true, `Expected ${route} to be reserved`);
   }
 });
