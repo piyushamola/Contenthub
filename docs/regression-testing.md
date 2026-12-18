@@ -2,7 +2,16 @@
 
 ## Production Amazon SES
 
-The production override uses the installed Nodemailer provider. Development
+Production config and application registration share the SES settings.
+Registration applies them to plugin::email after config merging and before
+Nodemailer initializes. The email-ses unit suite covers a preselected Cloud
+provider, disabled SES, invalid credentials and non-production isolation.
+On deployment look for `[email] Amazon SES selected via Nodemailer` and
+confirm the Email plugin shows Nodemailer and the verified sender. The
+startup line confirms selection only. It does not prove SMTP authentication.
+If SES is disabled the log says so. If neither line appears check the
+deployed revision, production environment and startup logs.
+ Development
 keeps Brevo. No frontend settings or API contract changes are needed.
 
 1. In the birthday site's AWS account choose the region of the SMTP credentials. Verify the sender or domain,

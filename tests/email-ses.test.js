@@ -61,3 +61,51 @@ test('Mail Manager uses the assigned endpoint with mandatory STARTTLS', () => {
     assert.throws(() => config({ ...values, SES_SMTP_HOST: invalid }), /SES_SMTP_HOST/);
   }
 });
+
+const { registerEmail } = require('../src/email/provider');
+
+function cloudRuntime() {
+  const config = new Map([['plugin::email', {
+    provider: 'strapi-provider-email-strapi-cloud',
+    providerOptions: { apiKey: 'cloud-secret', host: 'relay.example.test' },
+    settings: { defaultFrom: 'old@example.test', testAddress: 'test@example.test' },
+  }]]);
+  const logs = [];
+  return { strapi: { config, log: { info: line => logs.push(line) } }, logs };
+}
+
+test('registration replaces Cloud transport before bootstrap without leaking credentials', () => {
+  const runtime = cloudRuntime();
+  const host = 'example123.abcd.mail-manager-smtp.amazonaws.com';
+  const vars = { ...values, NODE_ENV: 'production', SES_REGION: 'ap-southeast-2', SES_SMTP_HOST: host };
+  registerEmail(runtime, vars);
+  const active = runtime.strapi.config.get('plugin::email');
+  assert.equal(active.provider, '@strapi/provider-email-nodemailer');
+  assert.deepEqual(active.providerOptions, config(vars).providerOptions);
+  assert.equal(active.providerOptions.host, host);
+  assert.equal(active.settings.defaultFrom, values.EMAIL_DEFAULT_FROM);
+  assert.equal(active.settings.defaultReplyTo, 'wishhappybday@gmail.com');
+  assert.equal(active.settings.testAddress, 'test@example.test');
+  assert.match(runtime.logs.join(' '), /Mail Manager/);
+  for (const secret of ['cloud-secret', host, values.SES_SMTP_USER, values.SES_SMTP_PASSWORD]) {
+    assert.ok(!runtime.logs.join(' ').includes(secret));
+  }
+});
+
+test('registration preserves existing transport when disabled or outside production', () => {
+  for (const vars of [{ NODE_ENV: 'production' }, { NODE_ENV: 'production', SES_ENABLED: 'false' },
+    { ...values, NODE_ENV: 'development' }, { ...values, NODE_ENV: 'test' }]) {
+    const runtime = cloudRuntime();
+    const before = structuredClone(runtime.strapi.config);
+    registerEmail(runtime, vars);
+    assert.deepEqual(runtime.strapi.config, before);
+  }
+});
+
+test('explicit SES activation with incomplete runtime credentials fails before transport creation', () => {
+  const runtime = cloudRuntime();
+  assert.throws(() => registerEmail(runtime, {
+    ...values, NODE_ENV: 'production', SES_SMTP_PASSWORD: '',
+  }), /SES_SMTP_PASSWORD/);
+  assert.equal(runtime.strapi.config.get('plugin::email').provider, 'strapi-provider-email-strapi-cloud');
+});
