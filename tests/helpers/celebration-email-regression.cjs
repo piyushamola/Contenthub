@@ -18,8 +18,13 @@ module.exports = async function celebrationEmailRegression(app) {
       premiumUnlocked: false,
     } });
     await app.documents(UID).publish({ documentId: freeDraft.documentId });
-    await delay(350);
-    assert.equal(messages.length, 0, 'Free Standard publication must not burn email quota');
+    for (let attempt = 0; attempt < 100 && !messages.length; attempt++) await delay(20);
+    assert.equal(messages.length, 1, 'Free publication confirms once');
+    assert.equal(messages[0].to, 'free-regression@example.invalid');
+    assert.match(messages[0].text, /free-email-regression/);
+    await sendOnce(app, { ...freeDraft, publishedAt: new Date().toISOString() }, email.send);
+    assert.equal(messages.length, 1);
+    messages.length = 0;
     await app.documents(UID).delete({ documentId: freeDraft.documentId });
 
     const draft = await app.documents(UID).create({ data: {
@@ -37,7 +42,7 @@ module.exports = async function celebrationEmailRegression(app) {
       if (delivery?.deliveryStatus === 'sent') break;
       await delay(20);
     }
-    assert.equal(messages.length, 1, 'Only paid publication should send the ready email');
+    assert.equal(messages.length, 1, 'Story publication sends one ready email');
     assert.equal(messages[0].replyTo, 'wishhappybday@gmail.com');
     assert.equal(messages[0].to, 'email-regression@example.invalid');
     for (const celebrationStatus of ['paused', 'active']) {

@@ -34,7 +34,7 @@ module.exports = {
     },
     options: {
       // Every 15 minutes (UTC) so each country/timezone — including :30 (IN)
-      // and :45 (NP) offsets — receives reminders at 11:30 PM local time.
+      // and :45 (NP) offsets — receives reminders at 11:00 PM local time.
       rule: '0 */15 * * * *',
       tz: 'UTC',
     },

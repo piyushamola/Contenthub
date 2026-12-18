@@ -644,10 +644,6 @@ module.exports = async ({ strapi }) => {
     models: ["api::happy-birthday.happy-birthday"],
     async afterCreate({ result }) {
       if (!result?.publishedAt || !result.documentId) return;
-      // Preserve Strapi Cloud email quota for signups, password resets, and
-      // paying customers: only send celebration confirmation emails for paid
-      // celebrations (Birthday Story / Firefly Garden / Standard Premium).
-      if (result.journeyType !== 'story' && !result.premiumUnlocked) return;
       // Strapi creates rows for drafts and every re-publication. Schedule only
       // after commit, then claim one durable delivery per document.
       await strapi.db.transaction(({ onCommit }) => {

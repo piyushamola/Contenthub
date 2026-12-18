@@ -298,6 +298,7 @@ module.exports = {
   assertStoryCheckoutSchedule,
   TIME_ZONES,
   formatLocal,
+  isValidTimeZone,
   isBeforeTrigger,
   presentSchedule,
   previewCelebrationSchedule,

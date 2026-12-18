@@ -1130,6 +1130,7 @@ export interface ApiHappyBirthdayHappyBirthday
       Schema.Attribute.DefaultTo<0>;
     storyRevision: Schema.Attribute.Integer & Schema.Attribute.DefaultTo<0>;
     templateId: Schema.Attribute.String & Schema.Attribute.Required;
+    reminderTimeZone: Schema.Attribute.String & Schema.Attribute.Private;
     timezone: Schema.Attribute.String;
     triggerAt: Schema.Attribute.DateTime;
     updatedAt: Schema.Attribute.DateTime;

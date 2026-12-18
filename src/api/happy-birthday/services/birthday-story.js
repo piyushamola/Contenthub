@@ -18,6 +18,7 @@ const {
   storyTriggerPatch,
   formatLocal,
   timezoneForCountry,
+  isValidTimeZone,
 } = require('../utils/celebration-schedule');
 const UID = 'api::happy-birthday.happy-birthday';
 const PURCHASE = 'api::celebration-purchase.celebration-purchase';
@@ -141,7 +142,7 @@ module.exports = ({ strapi }) => ({
       slug: entry.customroute,
     };
   },
-  async create(ownerId, country, creationId, requestedPresentation) {
+  async create(ownerId, country, creationId, requestedPresentation, browserTimeZone) {
     const presentation = storyPresentation(requestedPresentation);
     const user = await strapi.db
       .query('plugin::users-permissions.user')
@@ -192,6 +193,7 @@ module.exports = ({ strapi }) => ({
         customroute: slug,
         owner: ownerId,
         country,
+        reminderTimeZone: isValidTimeZone(browserTimeZone) ? browserTimeZone : null,
         hostemail: user.email,
         personemail: user.email,
         hostname: content.hostName,
@@ -259,6 +261,8 @@ module.exports = ({ strapi }) => ({
           customroute: content.slug || entry.customroute,
           personname: content.forName,
           hostname: content.hostName,
+          ...(!entry.storyFirstPublishedAt && isValidTimeZone(trigger.browserTimeZone)
+            ? { reminderTimeZone: trigger.browserTimeZone } : {}),
           ...triggerPatch,
         },
       });

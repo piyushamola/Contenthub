@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const {
   sendHighIntentDraftReminders,
   buildReminderEmail,
-  isHighIntentDraft,
+  isEligibleDraft,
   isLocalReminderWindow,
   resolveDraftTimeZone,
 } = require('../src/email/draft-reminders');
@@ -45,31 +45,32 @@ test('buildReminderEmail creates tailored Story and Firefly Garden emails with r
   assert.match(fireflyMail.html, /https:\/\/www\.wishhappybdayto\.me\/elena/);
 });
 
-test('isLocalReminderWindow matches 11:30 PM – 11:44 PM in each country timezone', () => {
-  // 18:00 UTC = 23:30 IST (IN), 13:00 EST (US), 18:00 GMT (GB)
-  const istWindow = Date.parse('2026-12-11T18:00:00.000Z');
+test('11 PM follows the saved creator zone with country fallback and daylight saving', () => {
+  const due = (draft, iso) => isLocalReminderWindow(draft, Date.parse(iso));
   assert.equal(resolveDraftTimeZone({ country: 'IN' }), 'Asia/Kolkata');
-  assert.equal(isLocalReminderWindow({ country: 'IN' }, istWindow), true);
-  assert.equal(isLocalReminderWindow({ country: 'US' }, istWindow), false);
-  assert.equal(isLocalReminderWindow({ country: 'GB' }, istWindow), false);
-
-  // 17:45 UTC = 23:30 NPT (NP), 23:15 IST (IN -> not yet 23:30)
-  const nepalWindow = Date.parse('2026-12-11T17:45:00.000Z');
-  assert.equal(isLocalReminderWindow({ country: 'NP' }, nepalWindow), true);
-  assert.equal(isLocalReminderWindow({ country: 'IN' }, nepalWindow), false);
-
-  // 04:30 UTC = 23:30 EST (US New York)
-  const usEastWindow = Date.parse('2026-12-12T04:30:00.000Z');
-  assert.equal(isLocalReminderWindow({ country: 'US' }, usEastWindow), true);
-  assert.equal(isLocalReminderWindow({ country: 'US', timezone: 'America/Los_Angeles' }, usEastWindow), false);
-
-  // 23:30 UTC = 23:30 GMT (GB)
-  const ukWindow = Date.parse('2026-12-11T23:30:00.000Z');
-  assert.equal(isLocalReminderWindow({ country: 'GB' }, ukWindow), true);
+  assert.equal(due({ country: 'IN' }, '2026-12-11T17:29:59Z'), false);
+  assert.equal(due({ country: 'IN' }, '2026-12-11T17:30:00Z'), true);
+  assert.equal(due({ country: 'IN' }, '2026-12-11T17:45:00Z'), false);
+  assert.equal(due({ country: 'NP' }, '2026-12-11T17:15:00Z'), true);
+  assert.equal(due({ country: 'GB' }, '2026-12-11T23:00:00Z'), true);
+  assert.equal(due({ country: 'US', reminderTimeZone: 'invalid' }, '2026-12-12T04:00:00Z'), true);
+  const west = { country: 'US', timezone: 'America/New_York', reminderTimeZone: 'America/Los_Angeles' };
+  assert.equal(due(west, '2026-12-12T04:00:00Z'), false);
+  assert.equal(due(west, '2026-12-12T07:00:00Z'), true);
+  assert.equal(due(west, '2026-07-12T06:00:00Z'), true);
 });
 
-test('sendHighIntentDraftReminders emails only recent high-intent unpaid drafts once and deduplicates per user', async () => {
-  const now = Date.parse('2026-12-11T18:00:00.000Z'); // 11:30 PM IST
+test('only unpaid Story and Garden drafts qualify, never Free or previously published records', () => {
+  const draft = { documentId: 'draft', journeyType: 'story', storyRevision: 0 };
+  assert.equal(isEligibleDraft(draft), true);
+  for (const patch of [{ journeyType: 'standard' }, { premiumUnlocked: true }, { publishedAt: 'today' },
+    { storyFirstPublishedAt: 'earlier' }, { erasureRequestedAt: 'today' }, { storyExpiredAt: 'today' }]) {
+    assert.equal(isEligibleDraft({ ...draft, ...patch }), false);
+  }
+});
+
+test('all saved drafts qualify once regardless of age, revision, or another draft by the same owner', async () => {
+  const now = Date.parse('2026-12-11T17:30:00.000Z');
   const fiveHoursAgo = new Date(now - 5 * 3600_000).toISOString();
   const tenMinutesAgo = new Date(now - 10 * 60_000).toISOString();
   const fourDaysAgo = new Date(now - 96 * 3600_000).toISOString();
@@ -82,7 +83,7 @@ test('sendHighIntentDraftReminders emails only recent high-intent unpaid drafts 
       owner: { id: 10, email: 'rohan@gmail.com', username: 'Rohan' },
       storyRevision: 4, updatedAt: fiveHoursAgo, publishedAt: null, premiumUnlocked: false,
     },
-    // Second draft by same user (should be deduplicated in the same run)
+    // Second draft by same user (each draft is independent)
     {
       id: 2, documentId: 'story-dup-user', journeyType: 'story', storyPresentation: 'birthday-story',
       personname: 'Ananya', hostname: 'Rohan', hostemail: 'rohan@gmail.com',
@@ -96,21 +97,21 @@ test('sendHighIntentDraftReminders emails only recent high-intent unpaid drafts 
       owner: { id: 11, email: 'meera@gmail.com', username: 'Meera' },
       storyRevision: 1, updatedAt: fiveHoursAgo, publishedAt: null, premiumUnlocked: false,
     },
-    // Ineligible: low-intent Birthday Story (rev 1)
+    // Eligible: low-revision Birthday Story (rev 1)
     {
       id: 4, documentId: 'story-low-rev', journeyType: 'story', storyPresentation: 'birthday-story',
       personname: 'Low', hostname: 'User', hostemail: 'low@gmail.com',
       owner: { id: 12, email: 'low@gmail.com', username: 'Low' },
       storyRevision: 1, updatedAt: fiveHoursAgo, publishedAt: null, premiumUnlocked: false,
     },
-    // Ineligible: too recent (< 2h)
+    // Eligible: recent (< 2h)
     {
       id: 5, documentId: 'story-too-fresh', journeyType: 'story', storyPresentation: 'birthday-story',
       personname: 'Fresh', hostname: 'User', hostemail: 'fresh@gmail.com',
       owner: { id: 13, email: 'fresh@gmail.com', username: 'Fresh' },
       storyRevision: 5, updatedAt: tenMinutesAgo, publishedAt: null, premiumUnlocked: false,
     },
-    // Ineligible: too old (> 72h)
+    // Eligible: older draft (> 72h)
     {
       id: 6, documentId: 'story-too-old', journeyType: 'story', storyPresentation: 'birthday-story',
       personname: 'Old', hostname: 'User', hostemail: 'old@gmail.com',
@@ -126,10 +127,13 @@ test('sendHighIntentDraftReminders emails only recent high-intent unpaid drafts 
     },
   ];
 
-  assert.equal(isHighIntentDraft(drafts[0], now), true);
-  assert.equal(isHighIntentDraft(drafts[3], now), false);
-  assert.equal(isHighIntentDraft(drafts[4], now), false);
-  assert.equal(isHighIntentDraft(drafts[5], now), false);
+  drafts.push({ ...drafts[0], id: 8, documentId: 'free', journeyType: 'standard' });
+  drafts.push({ ...drafts[0], id: 9, documentId: 'published-peer' });
+  for (const row of drafts) row.country = 'IN';
+  for (let id = 10; id <= 501; id++) {
+    drafts.push({ ...drafts[0], id, documentId: 'not-due-' + id, country: 'US' });
+  }
+  drafts.push({ ...drafts[0], id: 502, documentId: 'last-page', storyRevision: 0 });
 
   const deliveries = new Map();
   const sentEmails = [];
@@ -144,12 +148,14 @@ test('sendHighIntentDraftReminders emails only recent high-intent unpaid drafts 
       query: (uid) => {
         if (uid === CELEBRATION_UID) {
           return {
-            findMany: async () => drafts,
-            findOne: async () => null,
+            findMany: async ({ where, limit }) => drafts.filter(row => row.id > where.id.$gt).slice(0, limit),
+            findOne: async ({ where }) => where.id ? drafts.find(row => row.id === where.id)
+              : where.documentId === 'published-peer' ? { id: 999 } : null,
           };
         }
         assert.equal(uid, DELIVERY_UID);
         return {
+          findMany: async () => [...deliveries.values()],
           findOne: async ({ where }) => deliveries.get(where.celebrationDocumentId) || null,
           create: async ({ data }) => {
             const row = { id: nextDeliveryId++, ...data };
@@ -166,17 +172,18 @@ test('sendHighIntentDraftReminders emails only recent high-intent unpaid drafts 
     },
   };
 
-  const firstRun = await sendHighIntentDraftReminders(strapi, { now });
-  assert.equal(firstRun.sent, 2);
+  const firstRun = await sendHighIntentDraftReminders(strapi, { now, delayMs: 0 });
+  assert.equal(firstRun.sent, 7);
   assert.equal(firstRun.failed, 0);
-  assert.deepEqual(sentEmails.map((m) => m.to), ['rohan@gmail.com', 'meera@gmail.com']);
+  assert.deepEqual(sentEmails.map(m => m.to), drafts.filter(row => row.id <= 6 || row.id === 502).map(row => row.owner.email));
   assert.match(sentEmails[0].html, /\/matt/);
-  assert.match(sentEmails[1].html, /\/elena/);
-
-  // Re-running must never resend to already-reminded drafts!
-  const secondRun = await sendHighIntentDraftReminders(strapi, { now });
-  assert.equal(secondRun.sent, 1); // Only story-dup-user (which was deduplicated in run 1) could now qualify; story-high-1 & ff-high-1 are permanently claimed!
-  assert.equal(sentEmails.length, 3);
+  assert.match(sentEmails[2].html, /\/elena/);
+  assert.equal(deliveries.has('draft-reminder:free'), false);
+  assert.equal(deliveries.has('draft-reminder:published-peer'), false);
+  assert.equal(deliveries.get('draft-reminder:last-page').deliveryStatus, 'sent');
+  const secondRun = await sendHighIntentDraftReminders(strapi, { now, delayMs: 0 });
+  assert.equal(secondRun.sent, 0);
+  assert.equal(sentEmails.length, 7);
   assert.equal(deliveries.get('draft-reminder:story-high-1').deliveryStatus, 'sent');
   assert.equal(deliveries.get('draft-reminder:ff-high-1').deliveryStatus, 'sent');
 });

@@ -15,7 +15,7 @@ module.exports = ({ strapi }) => ({
     service(s).fromStandard(c.params.slug, b.ownerId, { country: b.country, browserTimeZone: b.browserTimeZone }),
   ),
   create: action(strapi, (s, c, b) =>
-    service(s).create(b.ownerId, b.country, b.creationId, b.storyPresentation),
+    service(s).create(b.ownerId, b.country, b.creationId, b.storyPresentation, b.browserTimeZone),
   ),
   wish: action(strapi, (s, c, b) => service(s).addWish(c.params.slug, b)),
   read: action(strapi, (s, c, b) =>

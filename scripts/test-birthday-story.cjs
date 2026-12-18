@@ -613,7 +613,11 @@ let app;
     ),
     /link name cannot change after checkout starts/i,
   );
-  let other = await service.create(user.id, 'US', crypto.randomUUID());
+  let other = await service.create(user.id, 'US', crypto.randomUUID(), undefined, 'America/Los_Angeles');
+  const savedZone = await app.db.query(UID).findOne({ where: { documentId: other.documentId } });
+  assert.equal(savedZone.reminderTimeZone, 'America/Los_Angeles');
+  assert.equal(savedZone.triggerAt, null);
+  assert.equal(savedZone.timezone, null);
   for (const file of files)
     await service.attach(other.documentId, user.id, file.id, null);
   other = await service.save(

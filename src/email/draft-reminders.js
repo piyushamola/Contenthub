@@ -2,20 +2,18 @@
 
 const { REPLY_TO } = require('./settings');
 const { UID: DELIVERY_UID } = require('./celebration-delivery');
-const { timezoneForCountry } = require('../api/happy-birthday/utils/celebration-schedule');
+const { timezoneForCountry, isValidTimeZone } = require('../api/happy-birthday/utils/celebration-schedule');
 
 const CELEBRATION_UID = 'api::happy-birthday.happy-birthday';
 const FIREFLY_GARDEN = 'firefly-garden';
-const MIN_AGE_MS = 2 * 60 * 60 * 1000; // Wait 2 hours so we never email someone mid-edit
-const MAX_AGE_MS = 72 * 60 * 60 * 1000; // Only remind recent high-intent drafts (last 3 days)
-const DEFAULT_MAX_PER_RUN = 20;
-const DEFAULT_SEND_DELAY_MS = 1500;
+const DEFAULT_SEND_DELAY_MS = 200;
 const FALLBACK_TIME_ZONE = 'Asia/Kolkata';
 const REMINDER_LOCAL_HOUR = 23;
-const REMINDER_MINUTE_START = 30;
-const REMINDER_MINUTE_END = 44;
+const REMINDER_MINUTE_START = 0;
+const REMINDER_MINUTE_END = 14;
 
 function resolveDraftTimeZone(draft) {
+  if (isValidTimeZone(draft?.reminderTimeZone)) return draft.reminderTimeZone;
   if (draft?.timezone || draft?.country) {
     const resolved = timezoneForCountry(draft.country, null, draft.timezone);
     if (resolved && (resolved !== 'UTC' || String(draft?.timezone || '').toUpperCase() === 'UTC')) {
@@ -46,7 +44,7 @@ function getLocalHourMinute(nowMs, timeZone) {
   return null;
 }
 
-/** True during 11:30 PM – 11:44 PM in the draft's country/timezone. */
+/** True during 11:00 PM – 11:14 PM in the draft's country/timezone. */
 function isLocalReminderWindow(draft, nowMs) {
   const timeZone = resolveDraftTimeZone(draft);
   const local = getLocalHourMinute(nowMs, timeZone);
@@ -115,20 +113,13 @@ function cleanDisplayName(value) {
   return name.slice(0, 80);
 }
 
-function isHighIntentDraft(draft, nowMs) {
+function isEligibleDraft(draft) {
   if (!draft || !draft.documentId) return false;
   if (draft.journeyType !== 'story') return false;
   if (draft.publishedAt || draft.premiumUnlocked || draft.storyFirstPublishedAt || draft.storyExpiredAt || draft.erasureRequestedAt) {
     return false;
   }
-  const isFirefly = draft.storyPresentation === FIREFLY_GARDEN;
-  const revision = Number(draft.storyRevision || 0);
-  if (isFirefly ? revision < 1 : revision < 2) return false;
-
-  const activityMs = Date.parse(draft.updatedAt || draft.createdAt || '');
-  if (!Number.isFinite(activityMs)) return false;
-  const ageMs = nowMs - activityMs;
-  return ageMs >= MIN_AGE_MS && ageMs <= MAX_AGE_MS;
+  return true;
 }
 
 function buildReminderEmail(draft, siteOrigin = SITE_ORIGIN) {
@@ -218,7 +209,7 @@ async function sendHighIntentDraftReminders(strapi, options = {}) {
     return { scanned: 0, eligible: 0, sent: 0, skipped: 0, failed: 0 };
   }
   const nowMs = options.now ?? Date.now();
-  const maxPerRun = options.maxPerRun ?? DEFAULT_MAX_PER_RUN;
+  const maxPerRun = options.maxPerRun ?? Infinity;
   const delayMs =
     options.delayMs ?? (process.env.NODE_ENV === 'test' ? 0 : DEFAULT_SEND_DELAY_MS);
   const emailService = getEmailService(strapi);
@@ -227,118 +218,118 @@ async function sendHighIntentDraftReminders(strapi, options = {}) {
     return { scanned: 0, eligible: 0, sent: 0, skipped: 0, failed: 0 };
   }
 
-  const windowStartIso = new Date(nowMs - MAX_AGE_MS).toISOString();
-  const windowEndIso = new Date(nowMs - MIN_AGE_MS).toISOString();
-
-  const drafts = await strapi.db.query(CELEBRATION_UID).findMany({
-    where: {
-      journeyType: 'story',
-      publishedAt: { $null: true },
-      premiumUnlocked: { $ne: true },
-      storyFirstPublishedAt: { $null: true },
-      storyExpiredAt: { $null: true },
-      erasureRequestedAt: { $null: true },
-      updatedAt: { $gte: windowStartIso, $lte: windowEndIso },
-    },
-    select: [
-      'id',
-      'documentId',
-      'journeyType',
-      'storyPresentation',
-      'personname',
-      'hostname',
-      'hostemail',
-      'country',
-      'timezone',
-      'storyRevision',
-      'storyContent',
-      'createdAt',
-      'updatedAt',
-      'publishedAt',
-      'premiumUnlocked',
-      'storyFirstPublishedAt',
-      'storyExpiredAt',
-      'erasureRequestedAt',
-    ],
-    populate: { owner: { select: ['id', 'email', 'username'] } },
-    orderBy: [{ storyRevision: 'desc' }, { updatedAt: 'desc' }],
-    limit: 500,
-  });
-
-  const stats = { scanned: drafts.length, eligible: 0, sent: 0, skipped: 0, failed: 0 };
-  const emailedUsersThisRun = new Set();
-
-  for (const draft of drafts) {
-    if (stats.sent >= maxPerRun) break;
-    if (!isHighIntentDraft(draft, nowMs) || !isLocalReminderWindow(draft, nowMs)) {
-      stats.skipped++;
-      continue;
-    }
-
-    const to = resolveRecipientEmail(draft);
-    if (!to || emailedUsersThisRun.has(to)) {
-      stats.skipped++;
-      continue;
-    }
-
-    // Also skip if a published row exists for the same documentId (Strapi v5 draft+published dual rows)
-    const publishedPeer = await strapi.db.query(CELEBRATION_UID).findOne({
-      where: { documentId: draft.documentId, publishedAt: { $notNull: true } },
-      select: ['id'],
+  const stats = { scanned: 0, eligible: 0, sent: 0, skipped: 0, failed: 0 };
+  const celebrations = strapi.db.query(CELEBRATION_UID);
+  const pending = {
+    journeyType: 'story',
+    publishedAt: { $null: true },
+    premiumUnlocked: { $ne: true },
+    storyFirstPublishedAt: { $null: true },
+    storyExpiredAt: { $null: true },
+    erasureRequestedAt: { $null: true },
+    createdAt: { $lte: new Date(nowMs).toISOString() },
+  };
+  const windows = new Map();
+  const pageSize = 250;
+  let cursor = 0;
+  pages: for (;;) {
+    const rows = await celebrations.findMany({
+      where: { ...pending, id: { $gt: cursor } },
+      select: ['id', 'documentId', 'country', 'timezone', 'reminderTimeZone'],
+      orderBy: { id: 'asc' },
+      limit: pageSize,
     });
-    if (publishedPeer) {
-      stats.skipped++;
-      continue;
-    }
-
-    stats.eligible++;
-    const deliveryKey = `draft-reminder:${draft.documentId}`;
-    const claim = await claimReminder(strapi, deliveryKey);
-    if (!claim) {
-      stats.skipped++;
-      continue;
-    }
-
-    const message = buildReminderEmail(draft, options.siteOrigin || SITE_ORIGIN);
-    try {
-      if (stats.sent > 0 && delayMs > 0) {
-        await sleep(delayMs);
+    if (!rows.length) break;
+    cursor = rows[rows.length - 1].id;
+    stats.scanned += rows.length;
+    const due = rows.filter(row => {
+      const zone = resolveDraftTimeZone(row);
+      if (!windows.has(zone)) windows.set(zone, isLocalReminderWindow(row, nowMs));
+      return windows.get(zone);
+    });
+    stats.skipped += rows.length - due.length;
+    const previous = due.length ? await strapi.db.query(DELIVERY_UID).findMany({
+      where: { celebrationDocumentId: { $in: due.map(row => `draft-reminder:${row.documentId}`) } },
+      select: ['celebrationDocumentId'],
+    }) : [];
+    const claimed = new Set(previous.map(row => row.celebrationDocumentId));
+    for (const row of due) {
+      if (stats.sent >= maxPerRun) break pages;
+      if (claimed.has(`draft-reminder:${row.documentId}`)) {
+        stats.skipped++;
+        continue;
       }
-      await emailService.send({
-        to,
-        replyTo: REPLY_TO,
-        subject: message.subject,
-        text: message.text,
-        html: message.html,
+      if (stats.sent > 0 && delayMs > 0) await sleep(delayMs);
+      // Read fresh after throttling in case the creator published or deleted it.
+      const draft = await celebrations.findOne({
+        where: { ...pending, id: row.id },
+        select: ['documentId', 'journeyType', 'storyPresentation', 'personname', 'hostname',
+          'hostemail', 'publishedAt', 'premiumUnlocked', 'storyFirstPublishedAt',
+          'storyExpiredAt', 'erasureRequestedAt'],
+        populate: { owner: { select: ['id', 'email', 'username', 'blocked'] } },
       });
-      await strapi.db.query(DELIVERY_UID).update({
-        where: { id: claim.id },
-        data: { deliveryStatus: 'sent', sentAt: new Date(nowMs).toISOString() },
+      const to = isEligibleDraft(draft) && !draft.owner?.blocked && resolveRecipientEmail(draft);
+      if (!to) {
+        stats.skipped++;
+        continue;
+      }
+
+      // Also skip if a published row exists for the same documentId (Strapi v5 draft+published dual rows)
+      const publishedPeer = await strapi.db.query(CELEBRATION_UID).findOne({
+        where: { documentId: draft.documentId, publishedAt: { $notNull: true } },
+        select: ['id'],
       });
-      emailedUsersThisRun.add(to);
-      stats.sent++;
-    } catch (error) {
-      await strapi.db.query(DELIVERY_UID).update({
-        where: { id: claim.id },
-        data: { deliveryStatus: 'failed' },
-      });
-      stats.failed++;
-      strapi.log?.error?.(`High-intent draft reminder email failed for "${draft.documentId}":`, error);
-      if (isRateLimitError(error)) {
-        strapi.log?.warn?.('Stopping draft reminder run early after email provider 429 rate limit.');
-        break;
+      if (publishedPeer) {
+        stats.skipped++;
+        continue;
+      }
+
+      stats.eligible++;
+      const deliveryKey = `draft-reminder:${draft.documentId}`;
+      const claim = await claimReminder(strapi, deliveryKey);
+      if (!claim) {
+        stats.skipped++;
+        continue;
+      }
+
+      const message = buildReminderEmail(draft, options.siteOrigin || SITE_ORIGIN);
+      try {
+        await emailService.send({
+          to,
+          replyTo: REPLY_TO,
+          subject: message.subject,
+          text: message.text,
+          html: message.html,
+        });
+        await strapi.db.query(DELIVERY_UID).update({
+          where: { id: claim.id },
+          data: { deliveryStatus: 'sent', sentAt: new Date(nowMs).toISOString() },
+        });
+        stats.sent++;
+      } catch (error) {
+        await strapi.db.query(DELIVERY_UID).update({
+          where: { id: claim.id },
+          data: { deliveryStatus: 'failed' },
+        });
+        stats.failed++;
+        strapi.log?.error?.(`Saved draft reminder email failed for "${draft.documentId}":`, error);
+        if (isRateLimitError(error)) {
+          strapi.log?.warn?.('Stopping draft reminder run early after email provider 429 rate limit.');
+          break pages;
+        }
       }
     }
+    if (rows.length < pageSize) break;
   }
 
-  strapi.log?.info?.(`High-intent draft reminders complete: ${JSON.stringify(stats)}`);
+  strapi.log?.info?.(`Saved draft reminders complete: ${JSON.stringify(stats)}`);
   return stats;
 }
 
 module.exports = {
   sendHighIntentDraftReminders,
   buildReminderEmail,
-  isHighIntentDraft,
+  isEligibleDraft,
   isLocalReminderWindow,
   resolveDraftTimeZone,
   resolveRecipientEmail,

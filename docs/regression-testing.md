@@ -1,5 +1,20 @@
 # Regression checks
 
+## Celebration email timing
+
+First publication confirms once to the creator, including Free Standard.
+Free drafts never receive reminders. The existing quarter-hour job starts
+at 23:00 local time for each region. Unpaid, never-published Birthday Story
+and Firefly Garden drafts qualify once per document, including older drafts.
+The private reminderTimeZone uses the browser zone from creation or save,
+then the saved schedule zone, country default and finally Asia/Kolkata.
+It does not set a trigger time. The production cron must be enabled and
+DRAFT_REMINDERS_ENABLED must not be false. The existing delivery claim
+prevents duplicate attempts. The draft-reminders unit suite covers local
+times, pagination and eligibility. The Story and celebration integration
+cases cover the private zone and first publication with a stub provider.
+
+
 ## Production Amazon SES
 
 Production config and application registration share the SES settings.

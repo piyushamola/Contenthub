@@ -73,6 +73,10 @@
       "type": "datetime",
       "required": false
     },
+    "reminderTimeZone": {
+      "type": "string",
+      "private": true
+    },
     "timezone": {
       "type": "string",
       "required": false
