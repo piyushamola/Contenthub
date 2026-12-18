@@ -1,5 +1,35 @@
 # Regression checks
 
+## Production Amazon SES
+
+The production override uses the installed Nodemailer provider. Development
+keeps Brevo. No frontend settings or API contract changes are needed.
+
+1. In the birthday site's AWS account choose the region of the SMTP credentials. Verify the sender or domain,
+   enable DKIM and obtain production access in that region before switching.
+   For Mail Manager set SES_SMTP_HOST to the exact public SMTP endpoint from
+   the credentials CSV without a scheme or port. Use the raw username and
+   password. For IAM SMTP omit SES_SMTP_HOST to use the regional endpoint.
+2. Record the current EMAIL_DEFAULT_FROM and the sender addresses on the
+   confirmation and password reset templates for rollback. Bootstrap persists
+   the configured sender on both templates. Leave the support Reply-To intact.
+3. Deploy the backend with SES_ENABLED=false. In Strapi Cloud production,
+   set SES_REGION, SES_SMTP_USER, SES_SMTP_PASSWORD, EMAIL_DEFAULT_FROM
+   (verified mailbox or Name <mailbox>) and SES_ENABLED=true together.
+   Redeploy Contenthub. Use the SMTP password, never an AWS secret access key.
+   Keep the credentials out of Git, Vercel and client code.
+4. Review startup errors and SES delivery, bounce and complaint metrics for
+   normal traffic. There is no automatic resend or provider failover.
+   For rollback set SES_ENABLED=false and restore the original sender in
+   EMAIL_DEFAULT_FROM before redeploying. If originally unset, explicitly
+   restore the previous template addresses in Users & Permissions after
+   clearing the variable. Removing the variable alone leaves stored senders.
+
+The existing npm run check gate discovers tests/email-ses.test.js for regional
+SMTP, mandatory STARTTLS, sender validation, missing credentials and rollback.
+The settings and celebration delivery cases below continue to use stubs.
+No runtime checks or email delivery were run for this change.
+
 ## Creation failure diagnostics
 
 `tests/api-failure-log.test.js` covers safe classification of login,
