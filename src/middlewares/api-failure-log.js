@@ -168,9 +168,6 @@ function safeDiagnosticMessage(rawMessage, reason, invalidField, validationField
   if (/within the next year/i.test(trimmed)) {
     return 'Trigger time must be within the next year';
   }
-  if (/already taken/i.test(trimmed)) {
-    return 'Custom route is already taken';
-  }
   if (/customroute must be at least 3 characters/i.test(trimmed)) {
     return 'customroute must be at least 3 characters';
   }
@@ -183,7 +180,37 @@ function safeDiagnosticMessage(rawMessage, reason, invalidField, validationField
   return DEFAULT_REASON_MESSAGES[reason] || DEFAULT_REASON_MESSAGES.request_rejected;
 }
 
-function safeError(error, status) {
+// Only classify known responses from the route that owns them. Never include
+// identifiers, submitted values, or unknown provider messages in diagnostics.
+function knownRejection(route, message) {
+  if (route === '/api/auth/local/register' && /^(Email or Username are already taken|Email is already taken)\.?$/i.test(message)) {
+    return ['account_conflict', 'Email or username is already registered'];
+  }
+  if (route === '/api/auth/local') {
+    switch (message) {
+      case 'Invalid identifier or password':
+      case 'Invalid credentials':
+        return ['invalid_credentials', 'Incorrect email or password'];
+      case 'Your account email is not confirmed':
+        return ['email_unconfirmed', 'Email confirmation required'];
+      case 'Your account has been blocked by an administrator':
+        return ['account_blocked', 'Account is blocked'];
+      case 'This provider is disabled':
+        return ['provider_disabled', 'Login provider is disabled'];
+    }
+  }
+  if (route === '/api/happy-birthdays' || route === '/api/birthday-stories/:documentId/save') {
+    if (['Custom route is already taken', 'That celebration link is already taken', 'That link name is already taken'].includes(message)) {
+      return ['link_taken', message];
+    }
+    if (message === 'Choose a time at least a minute from now.' || message === 'Trigger time must be at least a minute in the future') {
+      return ['opening_time_too_soon', 'Trigger time must be at least a minute in the future'];
+    }
+  }
+  return null;
+}
+
+function safeError(error, status, route) {
   const message = typeof error?.message === 'string' ? error.message : '';
   const invalidKey = /Invalid key ([a-zA-Z_][a-zA-Z0-9_]*)\b/.exec(message)?.[1];
   let reason = status >= 500 ? 'internal_error' : 'request_rejected';
@@ -194,6 +221,7 @@ function safeError(error, status) {
   if (status === 409) reason = 'conflict';
   if (status === 413) reason = 'payload_too_large';
   if (status === 429) reason = 'rate_limited';
+  const rejection = [400, 409].includes(status) && knownRejection(route, message.trim());
   const code = error?.code || error?.cause?.code;
   const normalizedInvalidField = invalidKey ? (knownFields.has(invalidKey) ? invalidKey : 'unknown') : undefined;
   const validationFields = Array.isArray(error?.details?.errors)
@@ -203,8 +231,8 @@ function safeError(error, status) {
     }).filter((field) => knownFields.has(field)))] : [];
   return {
     errorName: knownNames.has(error?.name) ? error.name : 'Error',
-    reason,
-    message: safeDiagnosticMessage(message, reason, normalizedInvalidField, validationFields),
+    reason: rejection ? rejection[0] : reason,
+    message: rejection ? rejection[1] : safeDiagnosticMessage(message, reason, normalizedInvalidField, validationFields),
     ...(normalizedInvalidField ? { invalidField: normalizedInvalidField } : {}),
     ...(validationFields.length ? { validationFields } : {}),
     ...(['23505', '23502', '23503', '53300', '57P01', 'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'ENOTFOUND', 'SQLITE_BUSY', 'SQLITE_CONSTRAINT'].includes(code) ? { errorCode: code } : {}),
@@ -242,7 +270,7 @@ module.exports = (_config, { strapi }) => async (ctx, next) => {
           publicationStatus: publicationStatus === null ? 'default' : ['published', 'draft'].includes(publicationStatus) ? publicationStatus : 'other',
           lookupBy: query.has('filters[customroute][$eqi]') || query.has('filters[customroute][$eq]') ? 'customroute'
             : query.has('filters[documentId][$eq]') ? 'documentId' : 'other',
-          ...safeError(failure || ctx.body?.error, status),
+          ...safeError(failure || ctx.body?.error, status, route.route),
         };
         strapi.log[status >= 500 ? 'error' : 'warn'](PREFIX + JSON.stringify(record));
       } catch {

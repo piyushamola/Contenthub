@@ -1,5 +1,36 @@
 # Regression checks
 
+## Creation failure diagnostics
+
+`tests/api-failure-log.test.js` covers safe classification of login,
+registration, link and opening-time rejections. The HTTP regression suite
+checks request IDs on failed login and case-insensitive duplicate creation.
+It also checks that a rejected Firefly link leaves the draft revision and
+original link intact. These cases run under `npm run check`.
+
+Match `[api_request_failed]` request IDs to Next's
+`[contenthub_request_failed]` records when tracing a rejected CMS lookup.
+An unmatched request ID alone does not identify the caller. Keep identifiers,
+tokens and entered values out of the logs. The ten-minute lead is a builder
+rule. Existing private draft, checkout, expiry and publishing rules still apply.
+
+## Firefly Garden avatar photos
+
+`fireflyFaceId` and `fireflyCompanionFaceId` are optional Story JSON fields.
+Each references an image attached to the same garden. Saving `null` clears
+that selection. The paid snapshot includes the selected images in
+`fireflyFace` and `fireflyCompanionFace`. An owner can remove or replace
+either in a later published edit. Photos in the trail, the Birthday Story
+import and the three-to-five memory limit remain separate. Uploaded crops
+follow the existing private Story media retention rules.
+
+`tests/story-message.test.js` covers invalid references, client-supplied
+URLs and older content. `tests/helpers/firefly-garden-regression.cjs`
+covers real HTTP ownership, payment snapshots and import isolation.
+The frontend fixture, API and stack cases cover CRT-31, CEL-18 and PAY-06.
+Deploy Contenthub first so it preserves the IDs when saving. No migration
+is needed. No tests, builds or payment checks ran for this change.
+
 ## Firefly Garden prices in Currency pricing
 
 The Currency pricing editor exposes an optional Firefly current and original

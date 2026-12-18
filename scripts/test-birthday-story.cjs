@@ -263,7 +263,7 @@ let app;
     /another tab/,
   );
   const entry = await service.draft(draft.documentId);
-  // Simplified Birthday Story allows optional reasons (0–5) and 1–5 memories,
+  // Simplified Birthday Story allows optional reasons (0–5) and 3–5 memories,
   // while rejecting >5 memories and invalid 4-digit accessPin values.
   assert.deepEqual(
     normalizeStory(
@@ -298,7 +298,7 @@ let app;
           metadata: entry.storyAssetMetadata,
         },
       ),
-    /1–5/,
+    /up to 5 items/,
   );
   assert.throws(
     () =>
@@ -340,6 +340,15 @@ let app;
   assert.equal((await service.read(draft.documentId, user.id)).triggerLocal, futureOpeningTime);
   draft = await service.save(draft.documentId, user.id, content, draft.revision, { triggerLocal: '' });
   assert.equal(draft.triggerAt, null);
+  const unfinished = {
+    ...content,
+    memories: content.memories.map((memory, i) => i === 2 ? { ...memory, photoId: null } : memory),
+  };
+  draft = await service.save(draft.documentId, user.id, unfinished, draft.revision);
+  await assert.rejects(() => payments.createOrder(checkoutInput), /at least 3 photo memories/);
+  assert.equal(await app.db.query('api::celebration-purchase.celebration-purchase').count({ where: { celebrationDocumentId: draft.documentId } }), 0);
+  draft = await service.save(draft.documentId, user.id, content, draft.revision);
+  assert.deepEqual(draft.assets.map((asset) => asset.id), retainedAssets);
   await assert.rejects(
     () =>
       payments.createOrder({

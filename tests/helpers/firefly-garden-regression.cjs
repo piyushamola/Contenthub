@@ -7,7 +7,7 @@ const CELEBRATION = 'api::happy-birthday.happy-birthday';
 const PURCHASE = 'api::celebration-purchase.celebration-purchase';
 const CURRENCY_PRICING = 'api::currency-pricing.currency-pricing';
 
-module.exports = async function checkFireflyCheckout(app, user, request, token, otherId) {
+module.exports = async function checkFireflyCheckout(app, user, request, token, otherId, existingSlug) {
   const checkout = app.service(PURCHASE);
   const provider = checkout.razorpay;
   const currencyDocuments = app.documents(CURRENCY_PRICING);
@@ -78,6 +78,12 @@ module.exports = async function checkFireflyCheckout(app, user, request, token, 
     assert.equal((await post(`${storyRoute}/read`, { ownerId: otherId })).status, 400);
     const save = (content, extras = {}) => post(`${storyRoute}/save`, { ownerId: user.id, content, revision: draft.revision, ...extras });
     const content = { ...draft.content, forName: 'Sky', hostName: 'Alex', slug };
+    const taken = await save({ ...content, slug: existingSlug });
+    assert.equal(taken.status, 400);
+    assert.equal(taken.body.error.message, 'That link name is already taken');
+    const unchanged = await post(`${storyRoute}/read`, { ownerId: user.id });
+    assert.equal(unchanged.body.revision, draft.revision);
+    assert.equal(unchanged.body.slug, draft.slug);
     assert.equal((await save(content, { storyPresentation: 'birthday-story' })).status, 400);
     assert.equal((await save({ ...content, fireflyAvatar: 'unknown' })).status, 400);
     assert.equal((await save({ ...content, fireflyTheme: 'dusk' })).status, 400);
@@ -95,19 +101,29 @@ module.exports = async function checkFireflyCheckout(app, user, request, token, 
     assert.equal((await post(source, { ownerId: user.id })).status, 400, 'Unpaid drafts cannot prefill Birthday Story');
 
     const photos = [];
-    for (let index = 1; index <= 4; index++) {
+    const faces = [];
+    for (let index = 1; index <= 6; index++) {
       const photo = await app.db.query('plugin::upload.file').create({ data: {
         name: `firefly-${index}.jpg`, hash: randomUUID(), ext: '.jpg', mime: 'image/jpeg', size: 1,
         url: `/uploads/firefly-fixture-${index}.jpg`, provider: 'local',
       } });
+      if (index > 4) {
+        assert.equal((await save({ ...draft.content, fireflyFaceId: photo.id })).status, 400,
+          'A file that exists outside the draft cannot be used as a face');
+        assert.equal((await post(`${storyRoute}/attach`, { ownerId: otherId, fileId: photo.id })).status, 400);
+      }
       const attached = await post(`${storyRoute}/attach`, { ownerId: user.id, fileId: photo.id });
       assert.equal(attached.status, 200);
-      photos.push(photo);
+      if (index <= 4) photos.push(photo);
+      else faces.push({ id: photo.id, url: photo.url, name: photo.name });
     }
     const memories = photos.map((photo, index) => ({ photoId: photo.id, caption: index ? `Memory ${index + 1}` : '', date: '' }));
-    const incomplete = await save({ ...draft.content, fireflyAvatar: 'female', memories: memories.slice(0, 2) });
+    const incomplete = await save({ ...draft.content, fireflyAvatar: 'female', fireflyCompanionAvatar: 'male',
+      fireflyFaceId: faces[0].id, fireflyCompanionFaceId: faces[1].id, memories: memories.slice(0, 2) });
     assert.equal(incomplete.status, 200);
     draft = incomplete.body;
+    assert.equal(draft.content.fireflyFaceId, faces[0].id);
+    assert.equal(draft.content.fireflyCompanionFaceId, faces[1].id);
     const missingPhotosOrder = await post('/celebration-payments/orders', purchaseRequest);
     assert.equal(missingPhotosOrder.status, 400);
     assert.match(missingPhotosOrder.body.error.message, /memories must contain 3–5 items/i);
@@ -129,6 +145,8 @@ module.exports = async function checkFireflyCheckout(app, user, request, token, 
     draft = attachedDance.body;
     const draftWithWheel = { ...draft.content, memories, musicId: 'upbeat-party', letter, quizEnabled: true,
       fireflyTheme: 'sunny', fireflyGrill: 'fish', fireflyDanceTrackId: danceMusic.id, scratchMessage: 'A secret picnic voucher.' };
+    assert.equal((await save({ ...draftWithWheel, fireflyCompanionFaceId: danceMusic.id })).status, 400);
+    assert.equal((await save({ ...draftWithWheel, fireflyFaceId: String(faces[0].id) })).status, 400);
     assert.equal((await save({ ...draftWithWheel, fireflyDanceTrackId: photos[0].id })).status, 400);
     const duplicateWheel = await save({ ...draftWithWheel, fireflyWheel: ['Same', 'same'] });
     assert.equal(duplicateWheel.status, 400);
@@ -148,10 +166,13 @@ module.exports = async function checkFireflyCheckout(app, user, request, token, 
     assert.equal(order.body.orderId, orderId);
     assert.equal((await app.documents(CELEBRATION).findOne({ documentId: draft.documentId, status: 'published' })), null);
     const privateEdit = await save({ ...draft.content, musicId: 'piano-wishes', fireflyAvatar: 'male', letter: 'Private rewrite',
+      fireflyFaceId: null, fireflyCompanionFaceId: null,
       fireflyTheme: 'night', fireflyGrill: 'paneer', scratchMessage: 'A private rewrite of the gift.',
       fireflyWheel: ['A private choice', 'Another choice'], fireflyDanceTrackId: null,
       memories: [{ ...memories[0], caption: 'Unpublished edit' }, ...memories.slice(1)] });
     assert.equal(privateEdit.status, 200);
+    assert.equal(privateEdit.body.content.fireflyFaceId, null);
+    assert.equal(privateEdit.body.content.fireflyCompanionFaceId, null);
 
     await setIndiaPrices({ fireflyPrice: 108.25 });
     await setUsdPrices({ fireflyPrice: 6.75, fireflyOriginalPrice: null });
@@ -186,6 +207,8 @@ module.exports = async function checkFireflyCheckout(app, user, request, token, 
     const published = await app.documents(CELEBRATION).findOne({ documentId: draft.documentId, status: 'published' });
     assert.equal(published.storyPresentation, 'firefly-garden');
     assert.equal(published.storyPublishedContent.fireflyAvatar, 'female', 'Publication uses the charged avatar choice');
+    assert.deepEqual(published.storyPublishedContent.fireflyFace, faces[0]);
+    assert.deepEqual(published.storyPublishedContent.fireflyCompanionFace, faces[1]);
     assert.equal(published.storyPublishedContent.musicId, 'upbeat-party', 'Publication uses the charged soundtrack');
     assert.equal(published.storyPublishedContent.letter, letter);
     assert.equal(published.storyPublishedContent.fireflyTheme, 'sunny');

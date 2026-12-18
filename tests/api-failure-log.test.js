@@ -108,6 +108,27 @@ test('auth rejection and owner routes are logged without private path segments o
   }
 });
 
+test('account failures, duplicate links and early times have distinct, private diagnostics', async () => {
+  for (const [path, message, reason] of [
+    ['/api/auth/local/register', 'Email or Username are already taken', 'account_conflict'],
+    ['/api/auth/local/register', 'private@example.test already taken', 'validation_failed'],
+    ['/api/auth/local', 'Invalid identifier or password', 'invalid_credentials'],
+    ['/api/auth/local', 'Your account email is not confirmed', 'email_unconfirmed'],
+    ['/api/auth/local', 'Your account has been blocked by an administrator', 'account_blocked'],
+    ['/api/auth/local', 'This provider is disabled', 'provider_disabled'],
+    ['/api/birthday-stories/private-doc/save', 'That link name is already taken', 'link_taken'],
+    ['/api/happy-birthdays', 'Custom route is already taken', 'link_taken'],
+    ['/api/happy-birthdays', 'Choose a time at least a minute from now.', 'opening_time_too_soon'],
+  ]) {
+    const f = fixture({ path, status: 400, method: 'POST', body: { error: { message } } });
+    await f.middleware(f.ctx, async () => {});
+    assert.equal(f.logs[0].record.reason, reason);
+    assert.doesNotMatch(f.logs[0].line, /private/);
+    if (path.startsWith('/api/auth')) assert.doesNotMatch(f.logs[0].line, /custom route/i);
+    assert.equal(f.ctx.body.error.message, message);
+  }
+});
+
 test('untrusted error text, names, fields, query values and database details are excluded', async () => {
   const f = fixture({
     status: 400, querystring: 'status=private-status&email=private@example.test',

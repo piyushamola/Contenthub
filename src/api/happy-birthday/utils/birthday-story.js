@@ -188,15 +188,15 @@ function normalizeStory(
     : [];
   const rawMemories = Array.isArray(input.memories) ? input.memories : [];
   if (rawMemories.length > MAX_ITEMS) {
-    fail(`Memories must contain 1–${MAX_ITEMS} items`);
+    fail(`Memories can contain up to ${MAX_ITEMS} items`);
   }
   const usableMemories = firefly
     ? list(rawMemories, 'Memories', 3, complete)
     : complete
       ? rawMemories.filter((m) => m && typeof m === 'object' && m.photoId != null)
       : rawMemories;
-  if (!firefly && complete && usableMemories.length < 1) {
-    fail('Add at least 1 photo memory');
+  if (completeStory && usableMemories.length < 3) {
+    fail('Add at least 3 photo memories (up to 5).');
   }
   return {
     version: 1,
@@ -204,6 +204,10 @@ function normalizeStory(
     ...(rawPin ? { accessPin: rawPin } : {}),
     ...(firefly && fireflyAvatar ? { fireflyAvatar } : {}),
     ...(firefly && fireflyCompanionAvatar ? { fireflyCompanionAvatar } : {}),
+    ...(firefly && input.fireflyFaceId !== undefined
+      ? { fireflyFaceId: media(input.fireflyFaceId, 'image', false) } : {}),
+    ...(firefly && input.fireflyCompanionFaceId !== undefined
+      ? { fireflyCompanionFaceId: media(input.fireflyCompanionFaceId, 'image', false) } : {}),
     ...(firefly && fireflyTheme ? { fireflyTheme } : {}),
     ...(firefly && fireflyGrill ? { fireflyGrill } : {}),
     ...(fireflyWheel ? { fireflyWheel } : {}),
@@ -254,6 +258,8 @@ function materializeStory(content, assets, metadata) {
   return {
     ...content,
     memories: content.memories.map((m) => ({ ...m, photo: photo(m.photoId) })),
+    ...(content.fireflyFaceId ? { fireflyFace: photo(content.fireflyFaceId) } : {}),
+    ...(content.fireflyCompanionFaceId ? { fireflyCompanionFace: photo(content.fireflyCompanionFaceId) } : {}),
     voice: content.voiceId
       ? {
           ...photo(content.voiceId),

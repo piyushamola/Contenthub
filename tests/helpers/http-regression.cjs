@@ -61,10 +61,13 @@ module.exports = async function checkHttpContracts(app, user, celebration) {
   assert.equal(sessionLogs[0].hasAuthorization, true);
   const password = 'RegressionOnly-Password42!';
   await app.plugin('users-permissions').service('user').edit(user.id, { password });
-  const rejectedLogin = await request('/auth/local', {
+  const { response: rejectedLogin, logs: loginLogs } = await captureFailures(() => request('/auth/local', {
     method: 'POST', body: { identifier: user.email, password: 'incorrect-password' },
-  });
+  }));
   assert.equal(rejectedLogin.status, 400);
+  assert.equal(loginLogs[0].reason, 'invalid_credentials');
+  assert.equal(loginLogs[0].requestId, rejectedLogin.failureRequestId);
+  assert.equal(JSON.stringify(loginLogs).includes(user.email), false);
   const login = await request('/auth/local', {
     method: 'POST', body: { identifier: user.email, password },
   });
@@ -130,7 +133,7 @@ module.exports = async function checkHttpContracts(app, user, celebration) {
   assert.equal(storyPricing.status, 200);
   assert.deepEqual(storyPricing.body, { INR: 3600, USD: 500, originalINR: null, originalUSD: null });
   await require('./premium-pricing-regression.cjs')(app, user, celebration, request, serverToken.accessKey);
-  await require('./firefly-garden-regression.cjs')(app, user, request, serverToken.accessKey, other.id);
+  await require('./firefly-garden-regression.cjs')(app, user, request, serverToken.accessKey, other.id, celebration.customroute);
   await require('./story-from-standard-regression.cjs')(app, user, request, serverToken.accessKey, token, other.id);
   await require('./standard-edit-regression.cjs')(app, user, request, serverToken.accessKey, token, other.id);
   await require('./celebration-wishes-regression.cjs')(app, user, request, serverToken.accessKey, token);
@@ -184,11 +187,13 @@ module.exports = async function checkHttpContracts(app, user, celebration) {
   });
   assert.equal(minimumRoute.status, 201, 'A valid three-character route is supported');
   assert.equal(minimumRoute.body.data.customroute, 'abc', 'Mixed-case custom routes are normalized to lowercase');
-  const mixedCaseCollision = await request('/happy-birthdays?status=published', {
+  const { response: mixedCaseCollision, logs: collisionLogs } = await captureFailures(() => request('/happy-birthdays?status=published', {
     token: serverToken.accessKey, method: 'POST',
     body: { data: { ...standardData, customroute: 'ABC' } },
-  });
+  }));
   assert.equal(mixedCaseCollision.status, 409, 'Case-insensitive duplicate custom routes must be rejected with 409');
+  assert.equal(collisionLogs[0].reason, 'link_taken');
+  assert.equal(collisionLogs[0].requestId, mixedCaseCollision.failureRequestId);
   const reservedRoute = await request('/happy-birthdays?status=published', {
     token: serverToken.accessKey, method: 'POST',
     body: { data: { ...standardData, customroute: 'API' } },
