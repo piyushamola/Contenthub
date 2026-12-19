@@ -2,58 +2,64 @@
 
 const { REPLY_TO } = require('./settings');
 const { UID: DELIVERY_UID } = require('./celebration-delivery');
-const { timezoneForCountry, isValidTimeZone } = require('../api/happy-birthday/utils/celebration-schedule');
+// Public-domain IANA tzdb 2026f zone.tab, grouped by country (columns 1 and 3).
+const zonesByCountry = require('./iana-zones.json');
+const { TIME_ZONES, formatLocal } = require('../api/happy-birthday/utils/celebration-schedule');
 
 const CELEBRATION_UID = 'api::happy-birthday.happy-birthday';
 const FIREFLY_GARDEN = 'firefly-garden';
 const DEFAULT_SEND_DELAY_MS = 200;
-const FALLBACK_TIME_ZONE = 'Asia/Kolkata';
-const REMINDER_LOCAL_HOUR = 23;
-const REMINDER_MINUTE_START = 0;
-const REMINDER_MINUTE_END = 14;
+// Match historical browser aliases (e.g. US/Pacific) to IANA country zones.
+// Cache the lookup, not the UTC offset, which can change with daylight saving.
+const countryZones = new Map();
+function canonicalZone(zone) {
+  if (typeof zone !== 'string' || !zone.trim()) return null;
+  try {
+    return new Intl.DateTimeFormat('en-US', { timeZone: zone }).resolvedOptions().timeZone;
+  } catch {
+    return null;
+  }
+}
 
 function resolveDraftTimeZone(draft) {
-  if (isValidTimeZone(draft?.reminderTimeZone)) return draft.reminderTimeZone;
-  if (draft?.timezone || draft?.country) {
-    const resolved = timezoneForCountry(draft.country, null, draft.timezone);
-    if (resolved && (resolved !== 'UTC' || String(draft?.timezone || '').toUpperCase() === 'UTC')) {
-      return resolved;
-    }
+  const country = String(draft?.country || '').trim().toUpperCase();
+  const candidates = [draft?.reminderTimeZone, draft?.timezone];
+  if (!Object.hasOwn(zonesByCountry, country)) {
+    return candidates.find(zone => canonicalZone(zone)) ?? null;
   }
-  return FALLBACK_TIME_ZONE;
+
+  if (!countryZones.has(country)) {
+    const zones = new Map();
+    for (const zone of zonesByCountry[country]) {
+      const key = canonicalZone(zone);
+      if (key) zones.set(key, zone);
+    }
+    countryZones.set(country, zones);
+  }
+  const zones = countryZones.get(country);
+  if (zones.size === 1) return zones.values().next().value;
+  for (const candidate of candidates) {
+    const matching = zones.get(canonicalZone(candidate));
+    if (matching) return matching;
+  }
+
+  // Older drafts may have only a country. Use the app's established default
+  // when available, never the first arbitrary region in the IANA table.
+  return zones.get(canonicalZone(TIME_ZONES[country]?.[0])) ?? null;
 }
 
-function getLocalHourMinute(nowMs, timeZone) {
-  try {
-    const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone,
-      hour12: false,
-      hour: '2-digit',
-      minute: '2-digit',
-    }).formatToParts(new Date(nowMs));
-    const rawHour = Number(parts.find((p) => p.type === 'hour')?.value);
-    const minute = Number(parts.find((p) => p.type === 'minute')?.value);
-    // Intl can format midnight as "24" in some ICU builds; normalize to 0.
-    const hour = rawHour === 24 ? 0 : rawHour;
-    if (Number.isInteger(hour) && Number.isInteger(minute)) {
-      return { hour, minute };
-    }
-  } catch {
-    // Fall through to null if timezone is somehow invalid.
-  }
-  return null;
-}
-
-/** True during 11:00 PM – 11:14 PM in the draft's country/timezone. */
 function isLocalReminderWindow(draft, nowMs) {
-  const timeZone = resolveDraftTimeZone(draft);
-  const local = getLocalHourMinute(nowMs, timeZone);
-  if (!local) return false;
-  return (
-    local.hour === REMINDER_LOCAL_HOUR &&
-    local.minute >= REMINDER_MINUTE_START &&
-    local.minute <= REMINDER_MINUTE_END
-  );
+  const zone = resolveDraftTimeZone(draft);
+  if (!zone || !Number.isFinite(nowMs)) return false;
+  const local = formatLocal(new Date(nowMs).toISOString(), zone);
+  if (!local?.endsWith('T23:00')) return false;
+
+  // Use the original creation date, never the most recent save. Comparing
+  // local calendar dates also handles 23/25-hour days and UTC date changes.
+  const created = new Date(draft.createdAt ?? NaN);
+  if (!Number.isFinite(created.getTime()) || created.getTime() > nowMs) return false;
+  const createdLocal = formatLocal(created.toISOString(), zone);
+  return createdLocal?.slice(0, 10) === local.slice(0, 10) && createdLocal < local;
 }
 
 function isRateLimitError(error) {
@@ -227,26 +233,23 @@ async function sendHighIntentDraftReminders(strapi, options = {}) {
     storyFirstPublishedAt: { $null: true },
     storyExpiredAt: { $null: true },
     erasureRequestedAt: { $null: true },
-    createdAt: { $lte: new Date(nowMs).toISOString() },
+    // Coarse scan bound only. Calendar-day eligibility is checked per row.
+    createdAt: { $gte: new Date(nowMs - 26 * 3600_000).toISOString(), $lte: new Date(nowMs).toISOString() },
   };
-  const windows = new Map();
+  const currentTime = () => options.now ?? Date.now();
   const pageSize = 250;
   let cursor = 0;
   pages: for (;;) {
     const rows = await celebrations.findMany({
       where: { ...pending, id: { $gt: cursor } },
-      select: ['id', 'documentId', 'country', 'timezone', 'reminderTimeZone'],
+      select: ['id', 'documentId', 'createdAt', 'country', 'timezone', 'reminderTimeZone'],
       orderBy: { id: 'asc' },
       limit: pageSize,
     });
     if (!rows.length) break;
     cursor = rows[rows.length - 1].id;
     stats.scanned += rows.length;
-    const due = rows.filter(row => {
-      const zone = resolveDraftTimeZone(row);
-      if (!windows.has(zone)) windows.set(zone, isLocalReminderWindow(row, nowMs));
-      return windows.get(zone);
-    });
+    const due = rows.filter(row => isLocalReminderWindow(row, nowMs));
     stats.skipped += rows.length - due.length;
     const previous = due.length ? await strapi.db.query(DELIVERY_UID).findMany({
       where: { celebrationDocumentId: { $in: due.map(row => `draft-reminder:${row.documentId}`) } },
@@ -263,7 +266,8 @@ async function sendHighIntentDraftReminders(strapi, options = {}) {
       // Read fresh after throttling in case the creator published or deleted it.
       const draft = await celebrations.findOne({
         where: { ...pending, id: row.id },
-        select: ['documentId', 'journeyType', 'storyPresentation', 'personname', 'hostname',
+        select: ['documentId', 'createdAt', 'country', 'timezone', 'reminderTimeZone',
+          'journeyType', 'storyPresentation', 'personname', 'hostname',
           'hostemail', 'publishedAt', 'premiumUnlocked', 'storyFirstPublishedAt',
           'storyExpiredAt', 'erasureRequestedAt'],
         populate: { owner: { select: ['id', 'email', 'username', 'blocked'] } },
@@ -279,7 +283,7 @@ async function sendHighIntentDraftReminders(strapi, options = {}) {
         where: { documentId: draft.documentId, publishedAt: { $notNull: true } },
         select: ['id'],
       });
-      if (publishedPeer) {
+      if (publishedPeer || !isLocalReminderWindow(draft, currentTime())) {
         stats.skipped++;
         continue;
       }
@@ -303,7 +307,7 @@ async function sendHighIntentDraftReminders(strapi, options = {}) {
         });
         await strapi.db.query(DELIVERY_UID).update({
           where: { id: claim.id },
-          data: { deliveryStatus: 'sent', sentAt: new Date(nowMs).toISOString() },
+          data: { deliveryStatus: 'sent', sentAt: new Date(currentTime()).toISOString() },
         });
         stats.sent++;
       } catch (error) {

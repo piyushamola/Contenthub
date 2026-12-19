@@ -5,9 +5,15 @@
 First publication confirms once to the creator, including Free Standard.
 Free drafts never receive reminders. The existing quarter-hour job starts
 at 23:00 local time for each region. Unpaid, never-published Birthday Story
-and Firefly Garden drafts qualify once per document, including older drafts.
-The private reminderTimeZone uses the browser zone from creation or save,
-then the saved schedule zone, country default and finally Asia/Kolkata.
+and Firefly Garden drafts qualify once only on their local creation date,
+from midnight inclusive until just before 23:00. Edits cannot renew eligibility.
+Use the draft's browser zone, then the opening zone, if they match the
+country in src/email/iana-zones.json (public-domain tzdb zone.tab, grouped
+by country). Otherwise use the country's only zone or the existing app
+default for legacy drafts. With no country mapping, use a valid saved zone.
+Skip unresolved locations. Recheck the date and 23:00 minute
+before claiming delivery. The unit suite covers IST midnight, stale US zones,
+DST, missing timestamps and older drafts edited today.
 It does not set a trigger time. The production cron must be enabled and
 DRAFT_REMINDERS_ENABLED must not be false. The existing delivery claim
 prevents duplicate attempts. The draft-reminders unit suite covers local

@@ -46,7 +46,9 @@ test('buildReminderEmail creates tailored Story and Firefly Garden emails with r
 });
 
 test('11 PM follows the saved creator zone with country fallback and daylight saving', () => {
-  const due = (draft, iso) => isLocalReminderWindow(draft, Date.parse(iso));
+  const due = (draft, iso) => isLocalReminderWindow({
+    ...draft, createdAt: new Date(Date.parse(iso) - 3600_000).toISOString(),
+  }, Date.parse(iso));
   assert.equal(resolveDraftTimeZone({ country: 'IN' }), 'Asia/Kolkata');
   assert.equal(due({ country: 'IN' }, '2026-12-11T17:29:59Z'), false);
   assert.equal(due({ country: 'IN' }, '2026-12-11T17:30:00Z'), true);
@@ -60,6 +62,55 @@ test('11 PM follows the saved creator zone with country fallback and daylight sa
   assert.equal(due(west, '2026-07-12T06:00:00Z'), true);
 });
 
+test('11 PM stays local to each draft across countries, aliases and fractional offsets', () => {
+  for (const [country, reminderTimeZone, expected, utc] of [
+    ['US', 'America/New_York', 'America/New_York', '2026-12-20T04:00Z'],
+    ['US', 'America/Chicago', 'America/Chicago', '2026-12-20T05:00Z'],
+    ['US', 'America/Denver', 'America/Denver', '2026-12-20T06:00Z'],
+    ['US', 'US/Pacific', 'America/Los_Angeles', '2026-12-20T07:00Z'],
+    ['US', 'Pacific/Honolulu', 'Pacific/Honolulu', '2026-12-20T09:00Z'],
+    ['ca', 'America/St_Johns', 'America/St_Johns', '2026-12-20T02:30Z'],
+    ['AU', 'Australia/Eucla', 'Australia/Eucla', '2026-12-19T14:15Z'],
+    ['JP', 'America/Chicago', 'Asia/Tokyo', '2026-12-19T14:00Z'],
+    ['AF', 'Europe/London', 'Asia/Kabul', '2026-12-19T18:30Z'],
+    ['NZ', 'Pacific/Chatham', 'Pacific/Chatham', '2026-12-19T09:15Z'],
+  ]) {
+    const now = Date.parse(utc);
+    const draft = { country, reminderTimeZone, createdAt: new Date(now - 3600_000) };
+    assert.equal(resolveDraftTimeZone(draft), expected);
+    assert.equal(isLocalReminderWindow(draft, now), true, expected);
+    assert.equal(isLocalReminderWindow(draft, now - 3600_000), false, expected);
+    assert.equal(isLocalReminderWindow({ ...draft, createdAt: new Date(now - 24 * 3600_000) }, now), false);
+  }
+  assert.equal(resolveDraftTimeZone({ country: 'US', reminderTimeZone: 'Asia/Tokyo',
+    timezone: 'America/Phoenix' }), 'America/Phoenix');
+  assert.equal(resolveDraftTimeZone({ reminderTimeZone: 'Pacific/Auckland_Invalid' }), null);
+  assert.equal(resolveDraftTimeZone({ reminderTimeZone: 'Pacific/Auckland' }), 'Pacific/Auckland');
+});
+
+test('IST midnight is inclusive and 11 PM is the creation cutoff, even with a stale US zone', () => {
+  const india = { country: 'IN', reminderTimeZone: 'America/New_York', timezone: 'America/Chicago' };
+  const due = (createdAt, now = '2026-12-19T17:30:00Z') => isLocalReminderWindow(
+    { ...india, createdAt, updatedAt: '2026-12-19T17:29:59Z' }, Date.parse(now));
+  assert.equal(due('2026-12-18T18:29:59.999Z'), false);
+  assert.equal(due('2026-12-18T18:30:00Z'), true);
+  assert.equal(due('2026-12-19T17:29:59.999Z'), true);
+  assert.equal(due('2026-12-19T17:30:00Z', '2026-12-19T17:30:30Z'), false);
+  assert.equal(due('2026-12-19T17:31:00Z', '2026-12-20T17:30:00Z'), false);
+  assert.equal(due('2026-12-18T19:00:00Z', '2026-12-19T04:00:00Z'), false);
+  assert.equal(due('2026-12-19T10:00:00Z', '2026-12-19T17:31:00Z'), false);
+  assert.equal(due(undefined), false);
+  assert.equal(due('invalid'), false);
+  assert.equal(resolveDraftTimeZone({}), null);
+});
+
+test('US fallback day includes local midnight but excludes the previous local date', () => {
+  const now = Date.parse('2026-11-02T04:00:00Z');
+  const east = { country: 'US', reminderTimeZone: 'America/New_York' };
+  assert.equal(isLocalReminderWindow({ ...east, createdAt: '2026-11-01T04:00:00Z' }, now), true);
+  assert.equal(isLocalReminderWindow({ ...east, createdAt: '2026-11-01T03:59:59Z' }, now), false);
+});
+
 test('only unpaid Story and Garden drafts qualify, never Free or previously published records', () => {
   const draft = { documentId: 'draft', journeyType: 'story', storyRevision: 0 };
   assert.equal(isEligibleDraft(draft), true);
@@ -69,7 +120,7 @@ test('only unpaid Story and Garden drafts qualify, never Free or previously publ
   }
 });
 
-test('all saved drafts qualify once regardless of age, revision, or another draft by the same owner', async () => {
+test('only same-day drafts qualify once per document, even across pages', async () => {
   const now = Date.parse('2026-12-11T17:30:00.000Z');
   const fiveHoursAgo = new Date(now - 5 * 3600_000).toISOString();
   const tenMinutesAgo = new Date(now - 10 * 60_000).toISOString();
@@ -111,7 +162,7 @@ test('all saved drafts qualify once regardless of age, revision, or another draf
       owner: { id: 13, email: 'fresh@gmail.com', username: 'Fresh' },
       storyRevision: 5, updatedAt: tenMinutesAgo, publishedAt: null, premiumUnlocked: false,
     },
-    // Eligible: older draft (> 72h)
+    // An older draft edited today must never qualify.
     {
       id: 6, documentId: 'story-too-old', journeyType: 'story', storyPresentation: 'birthday-story',
       personname: 'Old', hostname: 'User', hostemail: 'old@gmail.com',
@@ -129,7 +180,12 @@ test('all saved drafts qualify once regardless of age, revision, or another draf
 
   drafts.push({ ...drafts[0], id: 8, documentId: 'free', journeyType: 'standard' });
   drafts.push({ ...drafts[0], id: 9, documentId: 'published-peer' });
-  for (const row of drafts) row.country = 'IN';
+  for (const row of drafts) {
+    row.country = 'IN';
+    row.createdAt = row.updatedAt;
+  }
+  drafts[5].updatedAt = tenMinutesAgo;
+  drafts[5].storyPresentation = 'firefly-garden';
   for (let id = 10; id <= 501; id++) {
     drafts.push({ ...drafts[0], id, documentId: 'not-due-' + id, country: 'US' });
   }
@@ -173,9 +229,10 @@ test('all saved drafts qualify once regardless of age, revision, or another draf
   };
 
   const firstRun = await sendHighIntentDraftReminders(strapi, { now, delayMs: 0 });
-  assert.equal(firstRun.sent, 7);
+  assert.equal(firstRun.sent, 6);
+  assert.equal(deliveries.has('draft-reminder:story-too-old'), false);
   assert.equal(firstRun.failed, 0);
-  assert.deepEqual(sentEmails.map(m => m.to), drafts.filter(row => row.id <= 6 || row.id === 502).map(row => row.owner.email));
+  assert.deepEqual(sentEmails.map(m => m.to), drafts.filter(row => row.id <= 5 || row.id === 502).map(row => row.owner.email));
   assert.match(sentEmails[0].html, /\/matt/);
   assert.match(sentEmails[2].html, /\/elena/);
   assert.equal(deliveries.has('draft-reminder:free'), false);
@@ -183,7 +240,7 @@ test('all saved drafts qualify once regardless of age, revision, or another draf
   assert.equal(deliveries.get('draft-reminder:last-page').deliveryStatus, 'sent');
   const secondRun = await sendHighIntentDraftReminders(strapi, { now, delayMs: 0 });
   assert.equal(secondRun.sent, 0);
-  assert.equal(sentEmails.length, 7);
+  assert.equal(sentEmails.length, 6);
   assert.equal(deliveries.get('draft-reminder:story-high-1').deliveryStatus, 'sent');
   assert.equal(deliveries.get('draft-reminder:ff-high-1').deliveryStatus, 'sent');
 });
