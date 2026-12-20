@@ -55,8 +55,10 @@ function fixture({ celebration = {}, purchase = {}, prices = { INR: 900, USD: 10
       return row[key] === expected;
     });
   }
+  const events = [];
   const service = purchaseFactory({
     strapi: {
+      log: { info: line => events.push(JSON.parse(line)) },
       contentType: (uid) => ({ uid }),
       service: (uid) => {
         if (uid === PRICING_UID) return { currentPrices: async () => prices, storySettings: async () => prices };
@@ -105,7 +107,7 @@ function fixture({ celebration = {}, purchase = {}, prices = { INR: 900, USD: 10
     if (endpoint === '/orders/order_1') return order;
     assert.fail(`Unexpected provider call ${endpoint}`);
   };
-  return { service, celebration: celebrationRow, purchase: purchaseRow, payment, order, rows, providerCalls };
+  return { events, service, celebration: celebrationRow, purchase: purchaseRow, payment, order, rows, providerCalls };
 }
 
 test('checkout rejects invalid owners, ids, demos, expired and missing celebrations before charging', async (t) => {
@@ -456,6 +458,8 @@ test('Story checkout creates and reuses an owned order without an early-delivery
   assert.equal(first.amount, 900);
   assert.equal(first.currency, 'INR');
   assert.equal(providerOrders.length, 1);
+  assert.deepEqual(f.events.map(e => [e.stage, e.product, e.amountMinor, e.currency]),
+    [["order_created", "story", 900, "INR"]]);
   assert.equal(f.rows[PURCHASE_UID].length, 1);
   assert.equal(f.rows[PURCHASE_UID][0].status, 'created');
   assert.equal(Object.hasOwn(f.rows[PURCHASE_UID][0], 'checkoutDisclosure'), false);
@@ -466,4 +470,24 @@ test('a celebration pending scheduled cleanup cannot start checkout', async () =
   const f = fixture({ celebration: { erasureRequestedAt: new Date().toISOString() } });
   await assert.rejects(f.service.createOrder({ slug: f.celebration.customroute, purchaseId: PURCHASE_ID, ownerId: 42 }), /not found/);
   assert.deepEqual(f.providerCalls, []);
+});
+
+test("verified capture and upgrade use the same private lifecycle key across retries", async () => {
+  const f = fixture();
+  await f.service.reconcileCapturedPurchase(f.purchase, f.payment.id);
+  await f.service.reconcileCapturedPurchase(f.purchase, f.payment.id);
+  assert.deepEqual([...new Set(f.events.map(e => e.stage))], ["capture_verified", "upgraded"]);
+  assert.equal(new Set(f.events.map(e => e.orderKey)).size, 1);
+  assert.match(f.events[0].orderKey, /^[a-f0-9]{32}$/);
+  for (const value of [PURCHASE_ID, f.payment.id, f.order.id, f.celebration.customroute])
+    assert.equal(JSON.stringify(f.events).includes(value), false);
+});
+
+test("a failed grant stays distinguishable from an unverified payment", async () => {
+  const f = fixture({ onLock: async () => { throw new Error("Lock unavailable"); } });
+  f.payment.status = "authorized";
+  await f.service.reconcileCapturedPurchase(f.purchase, f.payment.id);
+  f.payment.status = "captured";
+  await assert.rejects(f.service.reconcileCapturedPurchase(f.purchase, f.payment.id), /Lock unavailable/);
+  assert.deepEqual(f.events.map(e => e.stage), ["verification_pending", "capture_verified", "fulfilment_failed"]);
 });

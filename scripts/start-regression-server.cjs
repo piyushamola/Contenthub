@@ -366,7 +366,9 @@ async function main() {
         const triggerAt = new Date(triggerMs).toISOString();
         const expiresAt = new Date(triggerMs + durationMs).toISOString();
         await app.db.query(UID).updateMany({
-          where: { customroute: slug }, data: { triggerAt, expiresAt },
+          // This bulk fixture write bypasses the normal document timestamp.
+          // Give the public reader a new version even during rapid rescheduling.
+          where: { customroute: slug }, data: { triggerAt, expiresAt, updatedAt: new Date() },
         });
         ctx.body = { triggerAt, expiresAt };
         return;

@@ -130,8 +130,16 @@ async function main() {
     const earlyWish = await request(`/api/celebration-wishes/${slug}`, { method: 'POST', token, data: { name: 'Smoke visitor', message: 'An early birthday wish' } });
     assert.equal(earlyWish.status, 200);
     assert.deepEqual(Object.keys(earlyWish.data), ['wish']);
+    const version = async () => {
+      const response = await request(`/api/celebration-payments/access/${slug}`, { token });
+      assert.equal(response.status, 200);
+      assert.ok(response.data.contentVersion);
+      return response.data.contentVersion;
+    };
+    const waitingVersion = await version();
     const openTrigger = new Date(Date.now() - 60_000).toISOString();
     assert.equal((await request(scheduleRoute, { method: 'POST', control: true, data: { triggerAt: openTrigger } })).status, 200);
+    assert.notEqual(await version(), waitingVersion, 'Opening a scheduled fixture must invalidate its waiting-page version');
     const openedState = await request(`/__regression/celebrations/${slug}`, { control: true });
     assert.ok(openedState.data.rows.every((row) => row.triggerAt === openTrigger && row.guestwishes.some((wish) => wish.id === earlyWish.data.wish.id)));
     const purchaseId = crypto.randomUUID();

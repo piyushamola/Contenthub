@@ -11,6 +11,22 @@ const { celebrationExpiresAt, paidCelebrationExpiresAt } = require('../../happy-
 const { assertStoryCheckoutSchedule } = require('../../happy-birthday/utils/celebration-schedule');
 const { withCelebrationLock } = require('../../happy-birthday/utils/celebration-lock');
 const { BIRTHDAY_STORY, FIREFLY_GARDEN, storyFeatures } = require('../../happy-birthday/utils/birthday-story');
+// Internal only. A status poll and a webhook can observe the same transition.
+// Aggregate by (orderKey, stage), never by the number of log lines.
+function paymentStage(strapi, stage, purchase) {
+  try {
+    const orderKey = crypto.createHash("sha256").update(purchase.purchaseId).digest("hex").slice(0, 32);
+    const product = purchase.productType !== "story" ? "standard"
+      : purchase.storySnapshot?.storyPresentation === FIREFLY_GARDEN ? "firefly-garden" : "story";
+    strapi.log?.info?.(JSON.stringify({
+      event: "payment_lifecycle", at: new Date().toISOString(), stage, orderKey, product,
+      amountMinor: purchase.amountPaise, currency: purchase.currency,
+    }));
+  } catch {
+    // A logging outage must never change payment or publication outcomes.
+  }
+}
+
 const DEMO_SLUGS = new Set(
   (process.env.BIRTHDAY_EXPIRY_EXCLUDED_ROUTES || 'elena,matt,mike')
     .split(',')
@@ -297,6 +313,7 @@ module.exports = createCoreService(PURCHASE_UID, ({ strapi }) => ({
           },
         });
         if (!savedOrder.count) throw new Error('This checkout was replaced. Please try again');
+        paymentStage(strapi, "order_created", { purchaseId, ...offer, productType: "premium" });
         return {
           purchaseId,
           orderId: order.id,
@@ -362,6 +379,7 @@ module.exports = createCoreService(PURCHASE_UID, ({ strapi }) => ({
         },
       });
       if (!savedOrder.count) throw new Error('This checkout was replaced. Please try again');
+      paymentStage(strapi, "order_created", { purchaseId, ...offer, productType: "story", storySnapshot });
       return {
         purchaseId,
         orderId: order.id,
@@ -537,9 +555,21 @@ module.exports = createCoreService(PURCHASE_UID, ({ strapi }) => ({
       order.currency !== purchase.currency ||
       order.status !== 'paid'
     ) {
+      paymentStage(strapi, payment.status === "failed" ? "attempt_failed" : "verification_pending", purchase);
       return { pending: true, status: payment.status };
     }
-    return this.grantCapturedPurchase(purchase, payment);
+    paymentStage(strapi, "capture_verified", purchase);
+    try {
+      const result = await this.grantCapturedPurchase(purchase, payment);
+      const stage = result.expired || result.duplicatePayment ? "refund_review"
+        : !result.unlocked ? "fulfilment_pending"
+        : purchase.productType === "story" ? "published" : "upgraded";
+      paymentStage(strapi, stage, purchase);
+      return result;
+    } catch (error) {
+      paymentStage(strapi, "fulfilment_failed", purchase);
+      throw error;
+    }
   },
 
   async verifyPayment({ purchaseId, orderId, paymentId, signature }) {
