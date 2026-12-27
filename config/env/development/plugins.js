@@ -1,3 +1,5 @@
+const { REPLY_TO } = require('../../../src/email/settings');
+
 module.exports = ({ env }) => ({
   // Local development override so forgot-password / reset-password emails
   // (and celebration/newsletter confirmation emails) can actually be sent
@@ -16,8 +18,8 @@ module.exports = ({ env }) => ({
         },
       },
       settings: {
-        defaultFrom: env('EMAIL_DEFAULT_FROM', 'wishhappybday@gmail.com'),
-        defaultReplyTo: 'wishhappybday@gmail.com',
+        defaultFrom: env('EMAIL_DEFAULT_FROM', REPLY_TO),
+        defaultReplyTo: REPLY_TO,
       },
     },
   },

@@ -493,7 +493,7 @@ The runner supports macOS and Linux (`/tmp` and `/dev/null`), including the Ubun
   three-character name publishes. These added cases are unrun for the
   production-log follow-up request.
 
-- Celebration email delivery: draft rows send nothing; the first committed publication claims one persistent, uniquely keyed delivery. Updates, republishing and restart backfills cannot resend it. SMTP failures are recorded without automatic retries. Provider and auth-template Reply-To use `wishhappybday@gmail.com`. Covered by `tests/email-settings.test.js` and `tests/helpers/celebration-email-regression.cjs` in the existing integration gate.
+- Celebration email delivery: draft rows send nothing; the first committed publication claims one persistent, uniquely keyed delivery. Updates, republishing and restart backfills cannot resend it. SMTP failures are recorded without automatic retries. Provider and auth-template Reply-To use `hello@wishhappybdayto.me`. Covered by `tests/email-settings.test.js` and `tests/helpers/celebration-email-regression.cjs` in the existing integration gate.
 
 - Pricing conversion to payment units for Standard Premium and Birthday Story;
   optional original prices are display metadata, new orders use current

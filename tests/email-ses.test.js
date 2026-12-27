@@ -25,7 +25,7 @@ test('SES requires encrypted SMTP with regional credentials and keeps support re
   assert.equal(providerOptions.requireTLS, true);
   assert.deepEqual(providerOptions.auth, { user: 'dummy-user', pass: 'dummy-password' });
   assert.equal(settings.defaultFrom, values.EMAIL_DEFAULT_FROM);
-  assert.equal(settings.defaultReplyTo, 'wishhappybday@gmail.com');
+  assert.equal(settings.defaultReplyTo, 'hello@wishhappybdayto.me');
   const other = config({ ...values, SES_REGION: 'us-east-1', EMAIL_DEFAULT_FROM: 'hello@example.test' });
   assert.equal(other.providerOptions.host, 'email-smtp.us-east-1.amazonaws.com');
   assert.equal(other.settings.defaultFrom, 'hello@example.test');
@@ -34,7 +34,7 @@ test('SES requires encrypted SMTP with regional credentials and keeps support re
 test('disabled SES keeps the Cloud provider even with staged credentials', () => {
   for (const vars of [{}, { ...values, SES_ENABLED: 'false' }]) {
     assert.deepEqual(config(vars), {
-      settings: { defaultFrom: 'wishhappybday@gmail.com', defaultReplyTo: 'wishhappybday@gmail.com' },
+      settings: { defaultFrom: 'hello@wishhappybdayto.me', defaultReplyTo: 'hello@wishhappybdayto.me' },
     });
   }
 });
@@ -84,7 +84,7 @@ test('registration replaces Cloud transport before bootstrap without leaking cre
   assert.deepEqual(active.providerOptions, config(vars).providerOptions);
   assert.equal(active.providerOptions.host, host);
   assert.equal(active.settings.defaultFrom, values.EMAIL_DEFAULT_FROM);
-  assert.equal(active.settings.defaultReplyTo, 'wishhappybday@gmail.com');
+  assert.equal(active.settings.defaultReplyTo, 'hello@wishhappybdayto.me');
   assert.equal(active.settings.testAddress, 'test@example.test');
   assert.match(runtime.logs.join(' '), /Mail Manager/);
   for (const secret of ['cloud-secret', host, values.SES_SMTP_USER, values.SES_SMTP_PASSWORD]) {

@@ -167,7 +167,7 @@ function buildReminderEmail(draft, siteOrigin = SITE_ORIGIN) {
     `See how a finished ${productName} looks (live demo): ${demoUrl}`,
     `Open your dashboard: ${dashboardUrl}`,
     '',
-    'This is a one-time reminder for your saved draft—we will not send another email for this draft. Delete it anytime from your dashboard or reply to wishhappybday@gmail.com.',
+    `This is a one-time reminder for your saved draft—we will not send another email for this draft. Delete it anytime from your dashboard or reply to ${REPLY_TO}.`,
     '',
     'With love,',
     'WishHappyBday',

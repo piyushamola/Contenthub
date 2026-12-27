@@ -43,7 +43,7 @@ module.exports = async function celebrationEmailRegression(app) {
       await delay(20);
     }
     assert.equal(messages.length, 1, 'Story publication sends one ready email');
-    assert.equal(messages[0].replyTo, 'wishhappybday@gmail.com');
+    assert.equal(messages[0].replyTo, 'hello@wishhappybdayto.me');
     assert.equal(messages[0].to, 'email-regression@example.invalid');
     for (const celebrationStatus of ['paused', 'active']) {
       await app.documents(UID).update({ documentId: draft.documentId, status: 'published', data: { celebrationStatus } });

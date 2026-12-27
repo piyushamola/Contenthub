@@ -1,3 +1,5 @@
+const { REPLY_TO } = require('../src/email/settings');
+
 module.exports = ({ env }) => ({
   "pod-orders": { enabled: true, resolve: "./src/plugins/pod-orders" },
   upload: { config: { breakpoints: {} } }, // disable small/medium/large
@@ -32,9 +34,9 @@ module.exports = ({ env }) => ({
     config: {
       settings: {
         // Format: "Sender Name <sender-email@domain.com>"
-        defaultFrom: "wishhappybday@gmail.com",
+        defaultFrom: REPLY_TO,
         // Format: "Reply Name <reply-email@domain.com>" or "reply-email@domain.com"
-        defaultReplyTo: "wishhappybday@gmail.com",
+        defaultReplyTo: REPLY_TO,
       },
     },
   },

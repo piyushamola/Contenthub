@@ -1,6 +1,6 @@
 'use strict';
 
-const REPLY_TO = 'wishhappybday@gmail.com';
+const REPLY_TO = 'hello@wishhappybdayto.me';
 
 function applyAuthReplyTo(settings) {
   let changed = false;
