@@ -1,8 +1,10 @@
+const mediaSecurity = require('../src/upload/security');
+
 module.exports = [
   "strapi::logger",
   "strapi::errors",
   "global::api-failure-log",
-  "strapi::security",
+  process.env.NODE_ENV === "production" ? mediaSecurity() : "strapi::security",
   "strapi::cors",
   "strapi::poweredBy",
   "strapi::query",

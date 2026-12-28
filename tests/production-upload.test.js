@@ -26,7 +26,12 @@ test('production uploads use S3 independently of email settings', () => {
   assert.deepEqual(upload.config.actionOptions, {
     upload: {}, uploadStream: {}, replace: {}, replaceStream: {}, delete: {},
   });
-  assert.notEqual(require('../config/plugins')({ env }).upload.config.provider, 'aws-s3');
+  const root = require('../config/plugins');
+  assert.notEqual(root({ env }).upload.config.provider, 'aws-s3');
+  vars.NODE_ENV = 'production';
+  assert.deepEqual(root({ env }).upload, upload);
+  assert.deepEqual(upload.config.breakpoints, {});
+
 });
 
 test('a configured production bucket requires a distinct folder setting per deployment', () => {
@@ -43,27 +48,62 @@ test('a configured production bucket requires a distinct folder setting per depl
   }
 });
 
-test('production media policy allows only the configured S3 bucket alongside built-in sources', (t) => {
-  const path = require.resolve('../config/env/production/middlewares');
-  const previous = require.cache[path];
-  t.after(() => {
-    delete require.cache[path];
-    if (previous) require.cache[path] = previous;
-  });
-  const originalEnv = process.env;
-  t.after(() => { process.env = originalEnv; });
-  process.env = { ...originalEnv, AWS_BUCKET: 'example-media', AWS_REGION: 'us-east-2' };
-  delete require.cache[path];
-  const stack = require(path);
-  const security = stack.find((entry) => entry.name === 'strapi::security');
-  const { directives } = security.config.contentSecurityPolicy;
-  for (const name of ['img-src', 'media-src']) {
-    assert.deepEqual(directives[name], [
-      "'self'", 'data:', 'blob:', 'market-assets.strapi.io',
-      'example-media.s3.us-east-2.amazonaws.com',
-    ]);
+
+test('production replaces inherited Cloud storage options before upload registration', (t) => {
+  const extend = require('../src/extensions/upload/strapi-server');
+  const original = process.env;
+  t.after(() => { process.env = original; });
+  process.env = {
+    NODE_ENV: 'production', AWS_BUCKET: 'example-media', AWS_REGION: 'ap-southeast-2',
+    AWS_ACCESS_KEY_ID: 'dummy-id', AWS_ACCESS_SECRET: 'dummy-secret', AWS_ROOT_PATH: 'railway',
+  };
+  const options = { baseUrl: 'https://old.example.test', params: { Bucket: 'old' },
+    s3Options: { endpoint: 'https://old.example.test' } };
+  const initial = { provider: 'cloud', providerOptions: options, sizeLimit: 1234 };
+  const { config } = extend({ config: { ...initial } });
+  assert.equal(config.provider, 'aws-s3');
+  assert.equal(config.sizeLimit, 1234);
+  assert.equal(config.providerOptions.rootPath, 'railway');
+  assert.equal(config.providerOptions.s3Options.params.Bucket, 'example-media');
+  assert.equal(config.providerOptions.baseUrl, undefined);
+  assert.equal(config.providerOptions.params, undefined);
+  assert.equal(config.providerOptions.s3Options.endpoint, undefined);
+  const logs = [];
+  const { logUpload } = require('../src/upload/settings');
+  logUpload({ config: new Map([['plugin::upload', config]]), log: { info: line => logs.push(line) } });
+  assert.match(logs.join(' '), /aws-s3.*example-media.*ap-southeast-2.*railway/);
+  assert.doesNotMatch(logs.join(' '), /dummy-id|dummy-secret/);
+  for (const mode of ['development', 'test']) {
+    process.env.NODE_ENV = mode;
+    assert.deepEqual(extend({ config: { ...initial } }).config, initial);
   }
-  assert.deepEqual(directives['connect-src'], ["'self'", 'https:']);
-  assert.equal(directives.upgradeInsecureRequests, null);
-  assert.ok(stack.includes('global::api-failure-log'));
 });
+
+for (const file of ['../config/middlewares', '../config/env/production/middlewares']) {
+  test(file + ' allows legacy previews and the configured S3 bucket in production', (t) => {
+    const path = require.resolve(file);
+    const previous = require.cache[path];
+    const originalEnv = process.env;
+    t.after(() => {
+      process.env = originalEnv;
+      delete require.cache[path];
+      if (previous) require.cache[path] = previous;
+    });
+    process.env = { ...originalEnv, NODE_ENV: 'production', AWS_BUCKET: 'example-media', AWS_REGION: 'us-east-2' };
+    delete require.cache[path];
+    const stack = require(path);
+    const security = stack.find((entry) => entry.name === 'strapi::security');
+    const { directives } = security.config.contentSecurityPolicy;
+    for (const name of ['img-src', 'media-src']) {
+      assert.deepEqual(directives[name], [
+        "'self'", 'data:', 'blob:', 'market-assets.strapi.io',
+        'https://effortless-belief-e4074a36c5.media.strapiapp.com',
+        'example-media.s3.us-east-2.amazonaws.com',
+      ]);
+    }
+    assert.deepEqual(directives['connect-src'], ["'self'", 'https:']);
+    assert.equal(directives.upgradeInsecureRequests, null);
+    assert.ok(stack.includes('global::api-failure-log'));
+    assert.equal(stack.find(m => m.name === 'strapi::body').config.formidable.maxFileSize, 50 * 1024 * 1024);
+  });
+}

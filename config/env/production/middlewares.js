@@ -1,31 +1,12 @@
 'use strict';
 
-const mediaSources = [
-  "'self'",
-  'data:',
-  'blob:',
-  'market-assets.strapi.io',
-  `${process.env.AWS_BUCKET}.s3.${process.env.AWS_REGION}.amazonaws.com`,
-];
+const mediaSecurity = require('../../../src/upload/security');
 
 module.exports = [
   'strapi::logger',
   'strapi::errors',
   'global::api-failure-log',
-  {
-    name: 'strapi::security',
-    config: {
-      contentSecurityPolicy: {
-        useDefaults: true,
-        directives: {
-          'connect-src': ["'self'", 'https:'],
-          'img-src': [...mediaSources],
-          'media-src': [...mediaSources],
-          upgradeInsecureRequests: null,
-        },
-      },
-    },
-  },
+  mediaSecurity(),
   'strapi::cors',
   'strapi::poweredBy',
   'strapi::query',

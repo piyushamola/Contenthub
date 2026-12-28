@@ -1,8 +1,11 @@
+const { productionUpload } = require('../src/upload/settings');
 const { REPLY_TO } = require('../src/email/settings');
 
 module.exports = ({ env }) => ({
   "pod-orders": { enabled: true, resolve: "./src/plugins/pod-orders" },
-  upload: { config: { breakpoints: {} } }, // disable small/medium/large
+  upload: {
+    config: env('NODE_ENV') === 'production' ? productionUpload(env) : { breakpoints: {} },
+  },
 
   "webp-converter": {
     enabled: true,
