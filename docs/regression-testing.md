@@ -23,42 +23,25 @@ cases cover the private zone and first publication with a stub provider.
 
 ## Production Amazon SES
 
-Production config and application registration share the SES settings.
-Registration applies them to plugin::email after config merging and before
-Nodemailer initializes. The email-ses unit suite covers a preselected Cloud
-provider, disabled SES, invalid credentials and non-production isolation.
-On deployment look for `[email] Amazon SES selected via Nodemailer` and
-confirm the Email plugin shows Nodemailer and the verified sender. The
-startup line confirms selection only. It does not prove SMTP authentication.
-If SES is disabled the log says so. If neither line appears check the
-deployed revision, production environment and startup logs.
- Development
-keeps Brevo. No frontend settings or API contract changes are needed.
+Set SES_ENABLED=true and SES_TRANSPORT=api in the backend. Use SES_REGION
+(ap-south-1 for the current sender), EMAIL_DEFAULT_FROM, SES_ACCESS_KEY_ID and
+SES_SECRET_ACCESS_KEY. Use an IAM principal with ses:SendEmail on the verified
+identity in that region. Confirm SES production access and the sender identity.
+Mail Manager SMTP credentials cannot authenticate the API. API delivery bypasses
+Mail Manager SMTP routing. Review any policies that depended on that route.
 
-1. In the birthday site's AWS account choose the region of the SMTP credentials. Verify the sender or domain,
-   enable DKIM and obtain production access in that region before switching.
-   For Mail Manager set SES_SMTP_HOST to the exact public SMTP endpoint from
-   the credentials CSV without a scheme or port. Use the raw username and
-   password. For IAM SMTP omit SES_SMTP_HOST to use the regional endpoint.
-2. Record the current EMAIL_DEFAULT_FROM and the sender addresses on the
-   confirmation and password reset templates for rollback. Bootstrap persists
-   the configured sender on both templates. Leave the support Reply-To intact.
-3. Deploy the backend with SES_ENABLED=false. In Strapi Cloud production,
-   set SES_REGION, SES_SMTP_USER, SES_SMTP_PASSWORD, EMAIL_DEFAULT_FROM
-   (verified mailbox or Name <mailbox>) and SES_ENABLED=true together.
-   Redeploy Contenthub. Use the SMTP password, never an AWS secret access key.
-   Keep the credentials out of Git, Vercel and client code.
-4. Review startup errors and SES delivery, bounce and complaint metrics for
-   normal traffic. There is no automatic resend or provider failover.
-   For rollback set SES_ENABLED=false and restore the original sender in
-   EMAIL_DEFAULT_FROM before redeploying. If originally unset, explicitly
-   restore the previous template addresses in Users & Permissions after
-   clearing the variable. Removing the variable alone leaves stored senders.
+Application registration replaces Cloud transport options after config merging
+and before the email plugin initializes. The startup log includes SES API v2
+HTTPS and the region. This confirms selection only. Monitor SES delivery and
+bounce metrics. The email-ses unit suite under npm run check mocks SDK delivery,
+checks the Strapi provider's rendered message, and covers rejection without
+fallback, missing keys, SMTP compatibility, and development isolation.
 
-The existing npm run check gate discovers tests/email-ses.test.js for regional
-SMTP, mandatory STARTTLS, sender validation, missing credentials and rollback.
-The settings and celebration delivery cases below continue to use stubs.
-No runtime checks or email delivery were run for this change.
+Existing deployments without SES_TRANSPORT still select SMTP. To roll back on
+a host supporting SMTP, keep SES_SMTP_USER and SES_SMTP_PASSWORD, plus
+SES_SMTP_HOST for Mail Manager, and set SES_TRANSPORT=smtp before redeploying.
+SES_ENABLED=false leaves the configured email provider in place. Development
+keeps Brevo. No frontend or authentication template changes are required.
 
 ## Creation failure diagnostics
 

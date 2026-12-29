@@ -10,14 +10,10 @@ The confirmation email includes a small gallery link. Keep password-reset emails
 
 ## Sending from wishhappybdayto.me
 
-Strapi Cloud's included sender cannot be changed to an arbitrary domain by setting a `From` field. [Strapi recommends a custom email provider for custom-domain sending](https://support.strapi.io/articles/8286789511-using-a-custom-email-provider-with-strapi-cloud). This project supports either SendGrid or Brevo in production:
-
-1. In your chosen provider, verify `wishhappybdayto.me` and add its required SPF/DKIM DNS records. Create an address such as `hello@wishhappybdayto.me`.
-2. In Strapi Cloud environment variables, set **one** provider credential: `SENDGRID_API_KEY`, or both `BREVO_SMTP_USER` and `BREVO_SMTP_KEY`. If both exist, SendGrid takes priority. The packages are already installed.
-3. Set `EMAIL_DEFAULT_FROM=WishHappyBday <hello@wishhappybdayto.me>` and `EMAIL_DEFAULT_REPLY_TO=hello@wishhappybdayto.me` in Strapi Cloud. Restart/redeploy Strapi. Startup sets the Users & Permissions template sender fields from these values too.
-4. Inspect the confirmation and reset templates in Strapi Admin. Send a provider test email to an inbox you control, then register a new test account and request a reset. Check Strapi Cloud logs and spam folders if delivery fails.
-
-Without a custom provider, the site continues using the Strapi Cloud sender. Changing the template sender before the domain is verified may cause rejected mail. [Strapi email setup](https://docs.strapi.io/cms/features/email).
+Use the [production Amazon SES settings](regression-testing.md#production-amazon-ses).
+Startup sets the authentication template sender from EMAIL_DEFAULT_FROM and
+keeps the support Reply-To. The API transport uses HTTPS on both Railway and
+Strapi Cloud. Never put IAM credentials in Next.js or commit them to Git.
 
 ## Google account chooser name
 

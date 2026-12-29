@@ -109,3 +109,51 @@ test('explicit SES activation with incomplete runtime credentials fails before t
   }), /SES_SMTP_PASSWORD/);
   assert.equal(runtime.strapi.config.get('plugin::email').provider, 'strapi-provider-email-strapi-cloud');
 });
+
+const apiValues = {
+  NODE_ENV: 'production',
+  SES_ENABLED: 'true',
+  SES_TRANSPORT: 'api',
+  SES_REGION: 'ap-south-1',
+  SES_ACCESS_KEY_ID: 'dummy-api-key',
+  SES_SECRET_ACCESS_KEY: 'dummy-api-secret',
+  EMAIL_DEFAULT_FROM: values.EMAIL_DEFAULT_FROM,
+};
+
+test('SES API requires its own credentials and rejects unknown transport names', () => {
+  for (const key of ['SES_ACCESS_KEY_ID', 'SES_SECRET_ACCESS_KEY', 'SES_REGION']) {
+    assert.throws(() => config({ ...values, ...apiValues, [key]: ' ', AWS_ACCESS_KEY_ID: 's3-id',
+      AWS_ACCESS_SECRET: 's3-secret' }), new RegExp(key));
+  }
+  assert.throws(() => config({ ...apiValues, SES_TRANSPORT: 'httpss' }), /SES_TRANSPORT/);
+});
+
+test('Strapi uses SES v2 SendEmail with the existing sender and no SMTP fallback', async (t) => {
+  const runtime = cloudRuntime();
+  registerEmail(runtime, { ...apiValues, SES_SMTP_HOST: 'ignored', SES_SMTP_PASSWORD: 'old-password' });
+  const active = runtime.strapi.config.get('plugin::email');
+  assert.equal(active.providerOptions.host, undefined);
+  assert.equal(active.providerOptions.auth, undefined);
+  assert.equal(active.settings.testAddress, 'test@example.test');
+  assert.match(runtime.logs.join(' '), /SES API.*ap-south-1/);
+  assert.doesNotMatch(runtime.logs.join(' '), /dummy-api|old-password|cloud-secret/);
+
+  const { SendEmailCommand } = require('@aws-sdk/client-sesv2');
+  const client = active.providerOptions.SES.sesClient;
+  assert.equal(await client.config.region(), 'ap-south-1');
+  const sent = t.mock.method(client, 'send', async () => ({ MessageId: 'fixture' }));
+  const provider = require(active.provider).init(active.providerOptions, active.settings);
+  const message = { to: 'recipient@example.test', subject: 'Account confirmation',
+    text: 'Confirm account', html: '<p>Confirm account</p>' };
+  await provider.send(message);
+  const command = sent.mock.calls[0].arguments[0];
+  assert.ok(command instanceof SendEmailCommand);
+  assert.deepEqual(command.input.Destination.ToAddresses, [message.to]);
+  const raw = Buffer.from(command.input.Content.Raw.Data).toString();
+  assert.ok(raw.includes('From: ' + apiValues.EMAIL_DEFAULT_FROM));
+  assert.ok(raw.includes('Reply-To: ' + active.settings.defaultReplyTo));
+  assert.ok(raw.includes(message.html));
+  sent.mock.mockImplementation(async () => { throw new Error('AccessDenied'); });
+  await assert.rejects(provider.send(message), /AccessDenied/);
+  assert.equal(sent.mock.callCount(), 2);
+});
