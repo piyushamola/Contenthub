@@ -1,8 +1,10 @@
 'use strict';
+const blockCreation = require('../utils/creation-maintenance');
 const service = (strapi) =>
   strapi.service('api::happy-birthday.birthday-story');
-function action(strapi, run) {
+function action(strapi, run, { creation = false } = {}) {
   return async function (ctx) {
+    if (creation && blockCreation(ctx)) return;
     try {
       ctx.body = await run(strapi, ctx, ctx.request.body || {});
     } catch (error) {
@@ -14,8 +16,9 @@ module.exports = ({ strapi }) => ({
   fromStandard: action(strapi, (s, c, b) =>
     service(s).fromStandard(c.params.slug, b.ownerId, { country: b.country, browserTimeZone: b.browserTimeZone }),
   ),
-  create: action(strapi, (s, c, b) =>
-    service(s).create(b.ownerId, b.country, b.creationId, b.storyPresentation, b.browserTimeZone),
+  create: action(strapi,
+    (s, c, b) => service(s).create(b.ownerId, b.country, b.creationId, b.storyPresentation, b.browserTimeZone),
+    { creation: true },
   ),
   wish: action(strapi, (s, c, b) => service(s).addWish(c.params.slug, b)),
   read: action(strapi, (s, c, b) =>
