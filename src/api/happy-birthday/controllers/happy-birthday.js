@@ -1,5 +1,4 @@
 'use strict';
-const blockCreation = require('../utils/creation-maintenance');
 
 /**
  * happy-birthday controller
@@ -191,7 +190,6 @@ module.exports = createCoreController(UID, ({ strapi }) => ({
     return super.findOne(ctx);
   },
   async create(ctx) {
-    if (blockCreation(ctx)) return;
     const data = ctx.request.body?.data || {};
     if (!isServerToken(ctx) && Object.keys(data).some(key => key.startsWith('standardEdit') || key === 'standardRevision')) return ctx.forbidden('Use the celebration dashboard editor');
     if (!isServerToken(ctx) && ['erasureRequestedAt', 'retentionExpiresAt'].some(key => Object.hasOwn(data, key))) return ctx.forbidden('Retention fields are managed by the server');

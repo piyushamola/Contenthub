@@ -1,12 +1,10 @@
 'use strict';
 
-const maintenanceSeconds = require('../src/maintenance-window');
 const HAPPY_BIRTHDAY_UID = 'api::happy-birthday.happy-birthday';
 
 module.exports = {
   purgeRetainedCelebrations: {
     task: async ({ strapi }) => {
-      if (maintenanceSeconds()) return;
       const result = await require('../src/privacy/celebration-erasure').purgeRetained(strapi);
       if (result.failed) throw new Error('Privacy cleanup has pending erasures; review server logs');
     },
@@ -14,7 +12,6 @@ module.exports = {
   },
   expireCelebrations: {
     task: async ({ strapi }) => {
-      if (maintenanceSeconds()) return;
       const result = await strapi
         .service(HAPPY_BIRTHDAY_UID)
         .unpublishExpired();
@@ -33,7 +30,6 @@ module.exports = {
   },
   sendHighIntentDraftReminders: {
     task: async ({ strapi }) => {
-      if (maintenanceSeconds()) return;
       await require('../src/email/draft-reminders').sendHighIntentDraftReminders(strapi);
     },
     options: {
