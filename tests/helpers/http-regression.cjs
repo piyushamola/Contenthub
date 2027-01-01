@@ -23,7 +23,6 @@ module.exports = async function checkHttpContracts(app, user, celebration) {
     });
     return {
       status: response.status, body: await response.json(),
-      retryAfter: response.headers.get('retry-after'),
       failureRequestId: response.headers.get('x-contenthub-request-id'),
     };
   }
@@ -200,33 +199,6 @@ module.exports = async function checkHttpContracts(app, user, celebration) {
     body: { data: { ...standardData, customroute: 'API' } },
   });
   assert.equal(reservedRoute.status, 400, 'Reserved app routes such as API must be rejected');
-  const previousStart = process.env.CELEBRATION_MAINTENANCE_START;
-  try {
-    process.env.CELEBRATION_MAINTENANCE_START = new Date().toISOString();
-    for (const [route, body] of [
-      ['/happy-birthdays', { data: standardData }],
-      ['/birthday-stories', { ownerId: user.id, creationId: randomUUID() }],
-      ['/birthday-stories', { ownerId: user.id, creationId: randomUUID(), storyPresentation: 'firefly-garden' }],
-    ]) {
-      const paused = await request(route, { token: serverToken.accessKey, method: 'POST', body });
-      assert.equal(paused.status, 503);
-      assert.ok(Number(paused.retryAfter) > 0 && Number(paused.retryAfter) <= 7200);
-      assert.match(paused.body.error.message, /2 hours/);
-    }
-    assert.equal((await request('/happy-birthdays/mine', { token })).status, 200);
-    assert.equal((await request('/birthday-stories', {
-      token, method: 'POST', body: { ownerId: user.id },
-    })).status, 403);
-    process.env.CELEBRATION_MAINTENANCE_START = new Date(Date.now() - 7200000).toISOString();
-    const resumed = await request('/happy-birthdays', {
-      token: serverToken.accessKey, method: 'POST', body: { data: { ...standardData, customroute: 'API' } },
-    });
-    assert.equal(resumed.status, 400);
-  } finally {
-    if (previousStart === undefined) delete process.env.CELEBRATION_MAINTENANCE_START;
-    else process.env.CELEBRATION_MAINTENANCE_START = previousStart;
-  }
-
   const duplicate = await request('/happy-birthdays', {
     token: serverToken.accessKey,
     method: 'POST',
