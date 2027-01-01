@@ -43,6 +43,30 @@ async function transaction(query, run) {
 
 function stageName(info) { return 'migration_' + hash(JSON.stringify(info)).slice(0,20); }
 function ref(schema, name) { return id(schema) + '.' + id(name); }
+// The interrupted Cloud transfers left these records without lifecycle timestamps.
+// Never infer dates for unrelated records or overwrite dates later supplied by Cloud.
+const timestampRepairs = {
+  up_users: {
+    ids: [59709, 60222, 60223],
+    condition: "provider = 'google'",
+    updated: 'published_at',
+  },
+  payment_webhook_events: {
+    ids: [2804, 2805],
+    condition: "status = 'processed' AND processed_at >= published_at",
+    updated: 'processed_at',
+  },
+};
+
+async function repairStagedDates(query, schema, name) {
+  check(/^migration_[a-f0-9]{20}$/.test(schema), 'Expected isolated staging schema');
+  const { ids, condition, updated } = timestampRepairs[name];
+  await query('UPDATE ' + ref(schema, name) +
+    ' SET created_at = COALESCE(created_at, published_at), updated_at = COALESCE(updated_at, ' + updated + ')' +
+    ' WHERE id = ANY($1::int[]) AND (created_at IS NULL OR updated_at IS NULL)' +
+    ' AND published_at IS NOT NULL AND ' + condition, [ids]);
+}
+
 async function stage(query, info, store, urls, schema, log, existing=[]) {
   const stage = stageName(info);
   await query('CREATE SCHEMA IF NOT EXISTS ' + id(stage));
@@ -77,6 +101,8 @@ async function stage(query, info, store, urls, schema, log, existing=[]) {
         await query('INSERT INTO ' + progress + ' VALUES ($1,$2)', [name,page.digest]);
       });
     }
+    // Run after the page loop so a resumed snapshot receives the same repairs.
+    if (Object.hasOwn(timestampRepairs, name)) await repairStagedDates(query, stage, name);
     log(name + ': ' + table.count);
   }
   await validate(query,info,schema,false,existing);
@@ -84,6 +110,13 @@ async function stage(query, info, store, urls, schema, log, existing=[]) {
 
 async function validate(query, info, schema, compare, existing=[]) {
   const stage = stageName(info);
+  // Also protect promotions from previously staged, unrepaired snapshots.
+  for (const [name, rule] of Object.entries(timestampRepairs)) {
+    if (!info.tables.some(table => table.name === name)) continue;
+    const missing = await query('SELECT 1 FROM ' + ref(stage,name) +
+      ' WHERE id = ANY($1::int[]) AND (created_at IS NULL OR updated_at IS NULL) LIMIT 1', [rule.ids]);
+    check(!missing.rowCount, 'Missing migration timestamps: ' + name);
+  }
   for (const {name,count,pages} of info.tables) {
     const dest = ref(stage,name);
     const totals = await query('SELECT (SELECT count(*) FROM ' + dest + ') AS rows, (SELECT count(*) FROM ' +
@@ -129,4 +162,4 @@ async function apply(query, info, schema, ordered, existing=[]) {
   });
 }
 
-module.exports = {apply, inspect, orderTables, ref, stage, stageName, transaction, validate};
+module.exports = {repairStagedDates, apply, inspect, orderTables, ref, stage, stageName, transaction, validate};

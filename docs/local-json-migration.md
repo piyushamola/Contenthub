@@ -35,3 +35,17 @@ railway run --no-local -s Postgres -e production -- node scripts/migration/stage
 ```
 
 The staged schema is isolated from the served tables. SQL statements come from the application only. Staging preserves existing Story metadata even if it references deleted media. It must reproduce the exact source set of missing Story references. Rerunning stage on the same snapshot skips committed pages. If the source is still accepting writes, create another snapshot under a new directory after freezing writes and repeat. Compare all listed counts, review the full media copy report, back up Railway and arrange a separate explicit cutover. The local staging command never replaces public tables or changes production traffic. The S3 archive commands in railway-migration.md apply only to S3 snapshots.
+
+## Cloud timestamp repairs
+
+Use the current database.cjs when staging the final snapshot. Staging fills
+missing creation and update dates for the three known Google users from
+published_at. The two known processed webhook events use published_at for
+creation and processed_at for updates. These are inferred dates. Existing
+dates take priority. Skipped pages still receive the repairs on resume.
+Promotion stops if these records exist but still lack either timestamp.
+
+The January 1 15:06 UTC Railway staging baseline and active tables received
+the same repair. Keep comparing them normally before the next promotion.
+The original Cloud archives remain unchanged. The disposable PostgreSQL
+migration suite covers these rules under npm run test:integration:postgres.

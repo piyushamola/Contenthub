@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const { snapshot, hash, id } = require('../../src/migration/snapshot');
-const { stage, inspect, apply, validate, stageName } = require('../../scripts/migration/database.cjs');
+const { stage, inspect, apply, validate, stageName, repairStagedDates } = require('../../scripts/migration/database.cjs');
 
 module.exports = async function migrationRegression(app) {
   assert.equal(process.env.REGRESSION_DISPOSABLE_POSTGRES, 'true');
@@ -42,6 +42,33 @@ module.exports = async function migrationRegression(app) {
     await assert.rejects(stage(query,info,interrupted,mappings,'rehearsal',()=>{}),/interrupted/);
     await stage(query,info,store,mappings,'rehearsal',()=>{});
     await stage(query,info,store,mappings,'rehearsal',()=>{});
+    // Dummy rows use the repair allowlist IDs. Roll back before the full rehearsal.
+    await query('BEGIN');
+    try {
+      const staging = stageName(info);
+      const users = id(staging) + '.up_users';
+      const events = id(staging) + '.payment_webhook_events';
+      await query('DELETE FROM ' + users + ' WHERE id IN (59709,60222,60223,90001)');
+      await query('DELETE FROM ' + events + ' WHERE id IN (2804,2805)');
+      await query("INSERT INTO " + users + " (id,provider,published_at,updated_at) VALUES " +
+        "(59709,'google','2020-01-01',NULL),(60222,'google','2020-01-01','2020-01-03')," +
+        "(60223,'google',NULL,NULL),(90001,'google','2020-01-01',NULL)");
+      await query("INSERT INTO " + events + " (id,status,published_at,processed_at) VALUES " +
+        "(2804,'processed','2020-01-01','2020-01-02'),(2805,'processed','2020-01-01',NULL)");
+      await assert.rejects(repairStagedDates(query,'public','up_users'), /isolated staging/);
+      await assert.rejects(validate(query,info,'rehearsal',false), /Missing migration timestamps/);
+      for (let i=0; i<2; i++) {
+        await repairStagedDates(query,staging,'up_users');
+        await repairStagedDates(query,staging,'payment_webhook_events');
+      }
+      assert.equal((await query("SELECT id FROM " + users + " WHERE id=59709 AND created_at=published_at AND updated_at=published_at")).rowCount,1);
+      assert.equal((await query("SELECT id FROM " + users + " WHERE id=60222 AND created_at=published_at AND updated_at='2020-01-03'")).rowCount,1);
+      assert.equal((await query("SELECT id FROM " + users + " WHERE id IN (60223,90001) AND created_at IS NULL AND updated_at IS NULL")).rowCount,2);
+      assert.equal((await query("SELECT id FROM " + events + " WHERE id=2804 AND created_at=published_at AND updated_at=processed_at")).rowCount,1);
+      assert.equal((await query("SELECT id FROM " + events + " WHERE id=2805 AND updated_at IS NULL")).rowCount,1);
+    } finally {
+      await query('ROLLBACK');
+    }
     const failed = async (sql,values) => {
       if (sql.startsWith('INSERT INTO "rehearsal"."up_users"')) throw Error('interrupted apply');
       return query(sql,values);
