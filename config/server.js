@@ -10,6 +10,9 @@ module.exports = ({ env }) => {
   );
 
   return {
+    // Railway terminates TLS before Koa sets the secure Google OAuth cookie.
+    ...(env('NODE_ENV') === 'production' && env('RAILWAY_PROJECT_ID')
+      ? { proxy: { koa: true, maxIpsCount: 1 } } : {}),
     host: env('HOST', '0.0.0.0'),
     port: env.int('PORT', 1337),
     // Used by Strapi to build Google OAuth and email-confirmation URLs.
