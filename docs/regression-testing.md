@@ -1,5 +1,12 @@
 # Regression checks
 
+## Creation maintenance
+
+Production creation and cron jobs pause until CELEBRATION_MAINTENANCE=off.
+Use on to pause explicitly in development. There is no automatic expiry
+or retry time. Cron still respects CELEBRATION_EXPIRY_CRON_ENABLED.
+The unit suite covers cron toggles and the HTTP suite covers creation requests.
+
 ## Railway snapshot migration
 
 See [the operator guide](railway-migration.md). The unit suite covers the

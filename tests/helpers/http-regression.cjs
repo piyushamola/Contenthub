@@ -23,6 +23,7 @@ module.exports = async function checkHttpContracts(app, user, celebration) {
     });
     return {
       status: response.status, body: await response.json(),
+      retryAfter: response.headers.get('retry-after'),
       failureRequestId: response.headers.get('x-contenthub-request-id'),
     };
   }
@@ -199,6 +200,33 @@ module.exports = async function checkHttpContracts(app, user, celebration) {
     body: { data: { ...standardData, customroute: 'API' } },
   });
   assert.equal(reservedRoute.status, 400, 'Reserved app routes such as API must be rejected');
+  const previousMode = process.env.CELEBRATION_MAINTENANCE;
+  try {
+    process.env.CELEBRATION_MAINTENANCE = 'on';
+    for (const [route, body] of [
+      ['/happy-birthdays', { data: standardData }],
+      ['/birthday-stories', { ownerId: user.id, creationId: randomUUID() }],
+      ['/birthday-stories', { ownerId: user.id, creationId: randomUUID(), storyPresentation: 'firefly-garden' }],
+    ]) {
+      const paused = await request(route, { token: serverToken.accessKey, method: 'POST', body });
+      assert.equal(paused.status, 503);
+      assert.equal(paused.retryAfter, null);
+      assert.equal(paused.body.error.message, 'We’re performing maintenance. Please try again later.');
+    }
+    assert.equal((await request('/happy-birthdays/mine', { token })).status, 200);
+    assert.equal((await request('/birthday-stories', {
+      token, method: 'POST', body: { ownerId: user.id },
+    })).status, 403);
+    process.env.CELEBRATION_MAINTENANCE = 'off';
+    const resumed = await request('/happy-birthdays', {
+      token: serverToken.accessKey, method: 'POST', body: { data: { ...standardData, customroute: 'API' } },
+    });
+    assert.equal(resumed.status, 400);
+  } finally {
+    if (previousMode === undefined) delete process.env.CELEBRATION_MAINTENANCE;
+    else process.env.CELEBRATION_MAINTENANCE = previousMode;
+  }
+
   const duplicate = await request('/happy-birthdays', {
     token: serverToken.accessKey,
     method: 'POST',
