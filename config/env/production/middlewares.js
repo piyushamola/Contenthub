@@ -8,6 +8,7 @@ module.exports = [
   'global::api-failure-log',
   mediaSecurity(),
   'strapi::cors',
+  'global::cloud-freeze',
   'strapi::poweredBy',
   'strapi::query',
   {

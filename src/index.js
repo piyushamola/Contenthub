@@ -10,6 +10,10 @@ module.exports = {
     logUpload(strapi);
   },
   async bootstrap(context) {
+    if (require('./cloud-freeze').cloudFrozen()) {
+      context.strapi.log.info('Cloud migration freeze active. Application bootstrap writes and scheduled work paused.');
+      return;
+    }
     await bootstrap(context);
     if (process.env.MIGRATION_EXPORT === 'enabled' && !process.env.RAILWAY_PROJECT_ID) {
       // Never hold up application health checks waiting for the export.

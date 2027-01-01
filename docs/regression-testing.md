@@ -1,5 +1,15 @@
 # Regression checks
 
+## Strapi Cloud cutover
+
+The temporary cloud-freeze middleware only allows known read routes on the
+production strapi-cloud media prefix. The Cloud admin and all POST requests
+also pause, including login and Razorpay callbacks. The unit suite covers
+source isolation, GET callbacks with side effects and mutation rejection.
+Keep this freeze on Cloud through cutover. Revert the isolated freeze commit
+to restore the source if rolling back. Reconcile outstanding gateway events
+on the chosen primary before allowing new payments.
+
 ## Creation maintenance
 
 Production creation and cron jobs pause until CELEBRATION_MAINTENANCE=off.

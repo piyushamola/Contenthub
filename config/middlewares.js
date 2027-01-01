@@ -6,6 +6,7 @@ module.exports = [
   "global::api-failure-log",
   process.env.NODE_ENV === "production" ? mediaSecurity() : "strapi::security",
   "strapi::cors",
+  "global::cloud-freeze",
   "strapi::poweredBy",
   "strapi::query",
   {

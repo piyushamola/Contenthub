@@ -1,3 +1,4 @@
+const { cloudFrozen } = require('../src/cloud-freeze');
 const cronTasks = require('./cron-tasks');
 
 process.env.STRAPI_TELEMETRY_DISABLED = 'true';
@@ -17,7 +18,7 @@ module.exports = ({ env }) => {
       keys: env.array('APP_KEYS'),
     },
     cron: {
-      enabled: expiryCronEnabled,
+      enabled: !cloudFrozen() && expiryCronEnabled,
       tasks: cronTasks,
     },
     webhooks: {
