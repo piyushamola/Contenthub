@@ -1,5 +1,14 @@
 # Regression checks
 
+## Railway snapshot migration
+
+See [the operator guide](railway-migration.md). The unit suite covers the
+archive, identifier and host restrictions, copy conflicts and relationship
+order. Run npm run test:integration:postgres for the disposable PostgreSQL
+snapshot, interrupted staging, rollback and repeat-apply coverage. Actual
+S3 and Cloud permissions and production write isolation require a rehearsal
+before cutover. No production data is used by the test runner.
+
 ## Celebration email timing
 
 First publication confirms once to the creator, including Free Standard.

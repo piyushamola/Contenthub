@@ -142,6 +142,7 @@ let app;
     draft.documentId,
     'An authorized admin read can access a story without changing its owner',
   );
+  if (disposablePostgres) await require('../tests/helpers/migration-regression.cjs')(app);
   const files = [];
   for (let index = 0; index < 5; index++) {
     const file = await app.db.query('plugin::upload.file').create({

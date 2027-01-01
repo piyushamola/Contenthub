@@ -4,6 +4,7 @@
   "private": true,
   "description": "A Strapi application",
   "scripts": {
+    "migration": "node scripts/migration/run.cjs",
     "test": "npm run test:unit && npm run test:integration && npm run test:server",
     "test:unit": "node scripts/run-check.cjs unit",
     "test:integration": "node scripts/run-check.cjs integration",
@@ -24,6 +25,7 @@
   },
   "dependencies": {
     "@_sh/strapi-plugin-ckeditor": "^6.0.1",
+    "@aws-sdk/client-s3": "3.1023.0",
     "@aws-sdk/client-sesv2": "3.1023.0",
     "@strapi/plugin-cloud": "5.54.0",
     "@strapi/plugin-users-permissions": "5.54.0",
